@@ -55,8 +55,8 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <main class="min-h-screen flex items-center justify-center p-8">
-    <section class="w-full max-w-xl border-2 border-gray-500 bg-white p-8">
+  <main class="login-page min-h-screen flex items-center justify-center p-4 sm:p-8">
+    <section class="login-panel w-full max-w-xl bg-white p-6 sm:p-8">
       <BackButton class="mb-6" />
       <h1 class="text-3xl font-bold">{{ appName }}</h1>
       <p class="mt-3 mb-8">Escriba su usuario y contraseña para entrar.</p>
@@ -69,7 +69,7 @@ const handleSubmit = async () => {
           <label for="password" class="block mb-2 text-xl font-bold">Contraseña</label>
           <input id="password" v-model="formData.password" type="password" name="password" autocomplete="current-password" class="plain-input w-full" :disabled="loading" required />
         </div>
-        <button type="submit" class="task-button w-full" :disabled="loading">{{ loading ? 'Ingresando…' : 'Entrar al sistema' }}</button>
+        <button type="submit" class="task-button task-button-primary w-full" :disabled="loading">{{ loading ? 'Ingresando…' : 'Entrar al sistema' }}</button>
       </form>
     </section>
   </main>

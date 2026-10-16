@@ -26,17 +26,6 @@ const load = async () => {
   busy.value = true;
   error.value = '';
   try {
-    if (props.expediente.archivo) {
-      const original = await expedientesAPI.downloadFile(props.expediente.id);
-      if (disposed) return;
-      const isPdf = await isValidPdfBlob(original);
-      if (disposed) return;
-      if (isPdf) {
-        pdfUrl.value = URL.createObjectURL(new Blob([original], { type: 'application/pdf' }));
-        return;
-      }
-      originalUrl.value = URL.createObjectURL(original);
-    }
     const pdf = await expedientesAPI.generatePdf(props.expediente.id);
     if (disposed) return;
     if (!(await isValidPdfBlob(pdf))) throw new Error('El documento no se pudo preparar para imprimir.');
@@ -45,6 +34,12 @@ const load = async () => {
   } catch (cause) {
     const message = await getApiErrorMessage(cause, 'No se pudo preparar el documento. Intente nuevamente.');
     if (!disposed) error.value = message;
+    if (!disposed && props.expediente.archivo) {
+      try {
+        const original = await expedientesAPI.downloadFile(props.expediente.id);
+        if (!disposed) originalUrl.value = URL.createObjectURL(original);
+      } catch { /* El error de preparación se conserva si tampoco se puede descargar el original. */ }
+    }
   } finally { if (!disposed) busy.value = false; }
 };
 
@@ -70,10 +65,11 @@ onBeforeUnmount(() => {
       <p v-if="busy" role="status">Preparando documento…</p>
       <template v-else-if="pdfUrl">
         <div class="document-toolbar">
-          <button type="button" class="task-button" :disabled="!ready" @click="print">Imprimir expediente</button>
+          <button type="button" class="task-button task-button-primary" :disabled="!ready" @click="print">Imprimir expediente</button>
           <a :href="pdfUrl" target="_blank" rel="noopener" class="plain-button">Abrir PDF</a>
           <a :href="pdfUrl" :download="pdfFilename(expediente.nombre_archivo, `expediente_${expediente.numero}`)" class="plain-button">Descargar PDF</a>
         </div>
+        <p>La copia de impresión incluye la cabecera del estudio en cada página.</p>
         <p v-if="printHelp" role="status">{{ printHelp }}</p>
         <iframe ref="frame" :src="pdfUrl" title="Documento del expediente" class="document-frame" @load="ready = true" />
       </template>

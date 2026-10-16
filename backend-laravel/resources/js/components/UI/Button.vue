@@ -32,7 +32,7 @@ const baseClasses =
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    'border-gray-800 bg-gray-100 text-gray-950 hover:bg-gray-200',
+    'brand-button',
   secondary:
     'border-gray-600 bg-white text-gray-950 hover:bg-gray-100',
   danger:

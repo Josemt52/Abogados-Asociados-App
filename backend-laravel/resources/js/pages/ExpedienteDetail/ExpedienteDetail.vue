@@ -490,7 +490,7 @@ watch(
         @click="handleOpenResolutionEditor"
       >{{ openingResolutionEditor ? 'Abriendo editor…' : 'Actualizar expediente' }}</button>
       <button type="button" class="task-button" @click="showDeleteConfirm = true">Eliminar expediente</button>
-      <button type="button" class="task-button" @click="documentMode = 'print'">Imprimir expediente</button>
+      <button type="button" class="task-button task-button-primary" @click="documentMode = 'print'">Imprimir expediente</button>
     </div>
     <p v-if="pendingResolution">Resolución N.º {{ pendingResolution.numero }} pendiente. Pulse “Actualizar expediente” para continuar.</p>
     <p v-if="resolucionesError" role="alert" class="plain-notice">

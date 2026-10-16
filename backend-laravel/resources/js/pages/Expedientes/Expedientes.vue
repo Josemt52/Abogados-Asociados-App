@@ -137,7 +137,7 @@ onBeforeUnmount(() => { requestId += 1; listRequestId += 1; });
           id="expediente-number" ref="numberInput" v-model="number" autofocus required
           type="text" autocomplete="off" placeholder="Escriba el número completo" class="plain-input"
         />
-        <button type="submit" class="task-button" :disabled="searching || !number.trim()">
+        <button type="submit" class="task-button task-button-primary" :disabled="searching || !number.trim()">
           {{ searching ? 'Buscando…' : 'Buscar expediente' }}
         </button>
       </div>
@@ -160,7 +160,7 @@ onBeforeUnmount(() => { requestId += 1; listRequestId += 1; });
         </RouterLink>
         <button type="button" class="task-button" @click="openEditor(found)">Actualizar expediente</button>
         <button type="button" class="task-button" @click="showDelete = true">Eliminar expediente</button>
-        <button type="button" class="task-button" @click="documentMode = 'print'">Imprimir expediente</button>
+        <button type="button" class="task-button task-button-primary" @click="documentMode = 'print'">Imprimir expediente</button>
       </div>
     </section>
     <section class="plain-section" aria-labelledby="existing-records">

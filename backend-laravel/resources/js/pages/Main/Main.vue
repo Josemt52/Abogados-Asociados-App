@@ -20,6 +20,7 @@ const actions = [
         v-for="item in actions"
         :key="item.to"
         class="task-button"
+        :class="{ 'task-button-primary': item.to === '/expedientes?accion=ver' }"
         :to="item.to"
       >{{ item.label }}</RouterLink>
       <RouterLink class="task-button" to="/carga-masiva">Carga masiva de expedientes</RouterLink>

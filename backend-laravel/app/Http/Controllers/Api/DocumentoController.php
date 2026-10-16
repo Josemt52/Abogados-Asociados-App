@@ -7,6 +7,7 @@ use App\Exceptions\UnsupportedDocumentFormatException;
 use App\Http\Controllers\Controller;
 use App\Models\Expediente;
 use App\Services\DocumentConversionService;
+use App\Services\PdfLetterheadService;
 use App\Services\WordDocumentService;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -15,7 +16,8 @@ class DocumentoController extends Controller
 {
     public function __construct(
         private readonly WordDocumentService $wordService,
-        private readonly DocumentConversionService $conversionService
+        private readonly DocumentConversionService $conversionService,
+        private readonly PdfLetterheadService $letterheadService
     ) {}
 
     /**
@@ -43,7 +45,7 @@ class DocumentoController extends Controller
     }
 
     /**
-     * Return a verified PDF preview for the expediente's stored document.
+     * Return a PDF copy with the firm's letterhead for preview, download and print.
      */
     public function generatePdf(string $id)
     {
@@ -64,11 +66,12 @@ class DocumentoController extends Controller
                 $archivo->documento_data,
                 $archivo->tipo_archivo
             );
+            $printDocument = $this->letterheadService->apply($converted['content']);
 
-            return response($converted['content'], 200, [
+            return response($printDocument, 200, [
                 'Content-Type' => 'application/pdf',
                 'Content-Disposition' => 'inline; filename="'.$converted['filename'].'"',
-                'Content-Length' => (string) strlen($converted['content']),
+                'Content-Length' => (string) strlen($printDocument),
                 'X-Content-Type-Options' => 'nosniff',
             ]);
         } catch (UnsupportedDocumentFormatException $exception) {
