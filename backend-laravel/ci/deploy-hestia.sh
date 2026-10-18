@@ -113,6 +113,7 @@ deploy_main() (
     echo "Desplegado $revision. Respaldo de codigo: $backup_path"
 )
 
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+# bash -s reads from stdin, where BASH_SOURCE may have no elements.
+if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
     deploy_main "$@"
 fi

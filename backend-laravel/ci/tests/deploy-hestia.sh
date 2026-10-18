@@ -76,9 +76,17 @@ prepare() {
 
 run_case() {
     # Do not wrap this command in an if/||: Bash would disable errexit in functions.
-    bash "$script_directory/../deploy-hestia.sh" "$case_path/release.tar.gz" \
-        "$app_path" "$revision" https://example.test/up test-php test-composer "$state_path" \
-        > "$case_path/output.log" 2>&1
+    local arguments=(
+        "$case_path/release.tar.gz" "$app_path" "$revision"
+        https://example.test/up test-php test-composer "$state_path"
+    )
+    if [[ "${1:-file}" == stdin ]]; then
+        bash -s -- "${arguments[@]}" < "$script_directory/../deploy-hestia.sh" \
+            > "$case_path/output.log" 2>&1
+    else
+        bash "$script_directory/../deploy-hestia.sh" "${arguments[@]}" \
+            > "$case_path/output.log" 2>&1
+    fi
 }
 
 assert_preserved() {
@@ -92,14 +100,16 @@ assert_preserved() {
     [[ ! -e "$app_path/storage/framework/down" ]]
 }
 
-prepare success
-run_case
-[[ "$(cat "$app_path/artisan")" == new-code ]]
-[[ "$(cat "$app_path/vendor/autoload.php")" == new-vendor ]]
-[[ "$(cat "$app_path/.deploy-revision")" == "$revision" ]]
-[[ ! -e "$app_path/obsolete.php" ]]
-assert_preserved
-echo 'PASS: deploy updates code and vendor, removes obsolete files, preserves configuration and documents.'
+for execution_mode in file stdin; do
+    prepare "success-$execution_mode"
+    run_case "$execution_mode"
+    [[ "$(cat "$app_path/artisan")" == new-code ]]
+    [[ "$(cat "$app_path/vendor/autoload.php")" == new-vendor ]]
+    [[ "$(cat "$app_path/.deploy-revision")" == "$revision" ]]
+    [[ ! -e "$app_path/obsolete.php" ]]
+    assert_preserved
+    echo "PASS: deploy via $execution_mode updates code and vendor, removes obsolete files, preserves configuration and documents."
+done
 
 for failure in composer migrate health; do
     prepare "$failure"

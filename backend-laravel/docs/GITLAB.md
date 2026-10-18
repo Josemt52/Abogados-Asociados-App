@@ -137,7 +137,7 @@ destino elegido. Conservar GitHub hasta comprobar que la migración está comple
 | --- | --- | --- |
 | `frontend` | `npm ci`, TypeScript, Vitest, Vite | JUnit de Vue y `public/build/` |
 | `backend` | Extensiones PHP, Composer, PHPUnit | JUnit de Laravel |
-| `deployment-tests` | Sincronización real, fallos de Composer/migraciones/HTTP, datos persistentes y mantenimiento previo | Seis casos de despliegue |
+| `deployment-tests` | Ejecución por archivo y entrada estándar, sincronización real, fallos de Composer/migraciones/HTTP, datos persistentes y mantenimiento previo | Siete casos de despliegue |
 | `deploy-production` | Publicación por SSH, migraciones, cachés, reinicio de workers y HTTP | Solo `main` protegida con CD habilitado |
 
 El job de Laravel descarga la compilación del frontend porque las pruebas de las
