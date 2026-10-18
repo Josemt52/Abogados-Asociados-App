@@ -29,6 +29,39 @@ deploy_main() (
     "$php_bin" -r 'exit(PHP_VERSION_ID >= 80200 ? 0 : 1);' || fail 'Se requiere PHP 8.2 o superior.'
     composer_path="$(command -v "$composer_bin")"
 
+    # Use the same exclusions for the permission check, backup and publication.
+    persistent_paths=(
+        .env '.env.*' storage node_modules .git .cache '.phpunit*'
+        public/storage .user.ini public/.user.ini .htaccess
+    )
+    filters=()
+    for persistent_path in "${persistent_paths[@]}"; do
+        filters+=("--exclude=/$persistent_path")
+    done
+    shopt -s dotglob nullglob
+    check_code_permissions() {
+        local directory=$1 entry relative_path pattern excluded
+        [[ -O "$directory" && -r "$directory" && -w "$directory" && -x "$directory" ]] ||
+            fail "Permisos insuficientes en $directory. El usuario $(id -un) debe ser propietario del codigo y tener lectura, escritura y acceso a sus directorios. No se activo mantenimiento."
+        for entry in "$directory"/*; do
+            relative_path=${entry#"$app_path"/}
+            excluded=false
+            for pattern in "${persistent_paths[@]}"; do
+                # The unquoted pattern intentionally matches .env.* and .phpunit*.
+                if [[ "$relative_path" == $pattern ]]; then excluded=true; break; fi
+            done
+            [[ "$excluded" == false ]] || continue
+            # rsync copies symlinks themselves; do not inspect their targets.
+            if [[ -L "$entry" ]]; then
+                continue
+            elif [[ -d "$entry" ]]; then
+                check_code_permissions "$entry"
+            elif [[ ! -O "$entry" || ! -r "$entry" ]]; then
+                fail "Permisos insuficientes en $entry. El usuario $(id -un) debe ser propietario del codigo y poder leerlo. No se activo mantenimiento."
+            fi
+        done
+    }
+
     umask 022
     mkdir -p "$state_path"
     state_path="$(readlink -f "$state_path")"
@@ -37,16 +70,14 @@ deploy_main() (
     exec 9>"$state_path/deploy.lock"
     flock -n 9 || fail 'Ya hay otro despliegue en curso.'
 
+    # Reject inaccessible or foreign-owned code before Composer or maintenance.
+    check_code_permissions "$app_path"
     stage_path="$(mktemp -d "$state_path/staging.XXXXXXXXXX")"
     backup_path="$(mktemp -d "$state_path/backup.XXXXXXXXXX")"
     changed=false
     maintenance=false
-    filters=(
-        --exclude=/.env --exclude='/.env.*' --exclude=/storage/
-        --exclude=/node_modules/ --exclude=/.git/ --exclude=/.cache/
-        --exclude='/.phpunit*' --exclude=/public/storage
-        --exclude=/.user.ini --exclude=/public/.user.ini --exclude=/.htaccess
-    )
+    # Hestia's existing group assignments must not be replaced by the staging group.
+    sync_options=(-a --no-owner --no-group)
 
     finish() {
         result=$?
@@ -59,7 +90,7 @@ deploy_main() (
                 maintenance=true
                 (cd "$app_path" && "$php_bin" artisan down --retry=60) || restore_ok=false
             fi
-            if rsync -a --checksum --delete "${filters[@]}" "$backup_path/" "$app_path/"; then
+            if rsync "${sync_options[@]}" --checksum --delete "${filters[@]}" "$backup_path/" "$app_path/"; then
                 (cd "$app_path" && "$php_bin" artisan config:clear && "$php_bin" artisan view:clear && "$php_bin" artisan queue:restart) || restore_ok=false
             else
                 restore_ok=false
@@ -94,12 +125,12 @@ deploy_main() (
     printf '%s\n' "$revision" > "$stage_path/.deploy-revision"
 
     # Back up code, vendor and cached configuration. Persistent data stays in place.
-    rsync -a "${filters[@]}" "$app_path/" "$backup_path/"
+    rsync "${sync_options[@]}" "${filters[@]}" "$app_path/" "$backup_path/"
     cd "$app_path"
     maintenance=true
     "$php_bin" artisan down --retry=60
     changed=true
-    rsync -a --checksum --delete --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r "${filters[@]}" "$stage_path/" "$app_path/"
+    rsync "${sync_options[@]}" --checksum --delete --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r "${filters[@]}" "$stage_path/" "$app_path/"
     "$php_bin" artisan config:clear
     "$php_bin" artisan migrate --force
     "$php_bin" artisan config:cache

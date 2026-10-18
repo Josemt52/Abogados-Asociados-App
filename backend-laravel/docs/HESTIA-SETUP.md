@@ -60,6 +60,23 @@ Confirmar que el dominio sirve desde `backend-laravel/public/`, que `.env` y
 usuario de despliegue debe poder escribir los archivos de la aplicación y sus
 cachés. Mantener los documentos únicamente en `storage/`.
 
+El código y todos sus subdirectorios deben pertenecer a `josemiguelo`; una carpeta
+principal escribible no basta si `public/build/assets`, `vendor/` u otro directorio
+pertenecen a root. Revisar desde la sesión del administrador, sin cambiar permisos:
+
+```bash
+app=/home/josemiguelo/web/expedientes.abogadosyasociados.net.pe/public_html/Abogados-Asociados-App/backend-laravel
+stat -c '%U:%G %a %n' "$app" "$app/public/build/assets" "$app/composer.json"
+```
+
+Corregir la propiedad del código desde la sesión del administrador si corresponde.
+El despliegue no ejecuta `sudo` ni cambia propietarios o grupos. Si un despliegue
+anterior dejó mantenimiento y falló su restauración, recuperar primero el respaldo
+`backup.*` indicado en ese log: conservar las exclusiones de `.env`, `storage/` y
+configuración del servidor, usar `rsync -a --no-owner --no-group --checksum --delete`
+y levantar Laravel solamente si la restauración finaliza correctamente. No
+reintentar el pipeline para recuperar una instalación con código incompleto.
+
 Mantener activo un worker mediante Supervisor, systemd o cron, con
 `php artisan queue:work --tries=2 --timeout=420`, y usar
 `DB_QUEUE_RETRY_AFTER=600` en `.env`. `queue:restart` solicita la salida de los

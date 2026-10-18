@@ -137,7 +137,7 @@ destino elegido. Conservar GitHub hasta comprobar que la migración está comple
 | --- | --- | --- |
 | `frontend` | `npm ci`, TypeScript, Vitest, Vite | JUnit de Vue y `public/build/` |
 | `backend` | Extensiones PHP, Composer, PHPUnit | JUnit de Laravel |
-| `deployment-tests` | Ejecución por archivo y entrada estándar, sincronización real, fallos de Composer/migraciones/HTTP, datos persistentes y mantenimiento previo | Siete casos de despliegue |
+| `deployment-tests` | Ejecución sin privilegios por archivo y entrada estándar, sincronización real, fallos de Composer/migraciones/HTTP, permisos, grupos, datos persistentes y mantenimiento previo | Once casos de despliegue |
 | `deploy-production` | Publicación por SSH, migraciones, cachés, reinicio de workers y HTTP | Solo `main` protegida con CD habilitado |
 
 El job de Laravel descarga la compilación del frontend porque las pruebas de las
@@ -170,6 +170,15 @@ en una carpeta temporal y respalda la instalación actual, incluido `vendor/`.
 Después activa mantenimiento, sincroniza el código, ejecuta `migrate --force`,
 regenera las cachés y solicita `queue:restart`. Finalmente levanta la aplicación
 y comprueba su respuesta HTTP. El commit desplegado queda en `.deploy-revision`.
+
+Antes de instalar dependencias o activar mantenimiento, el script recorre el código
+y comprueba que pertenece al usuario de despliegue, que puede leer los archivos y
+que puede leer, escribir y acceder a cada directorio. Si encuentra, por ejemplo,
+`public/build/assets` con propietario `root`, aborta e indica la ruta sin modificar
+el código. La sincronización y la restauración usan `--no-owner --no-group` para
+no imponer los propietarios o grupos de la carpeta temporal sobre Hestia.
+Las pruebas se preparan como root en Alpine y ejecutan todos los despliegues con
+UID/GID 1000 mediante `setpriv`, incluido el caso de un directorio de root.
 
 La sincronización conserva `.env` y sus variantes, `storage/`, `public/storage`,
 `node_modules/`, `.cache/`, `.git/`, los `.user.ini` raíz/público y el `.htaccess`
@@ -211,3 +220,4 @@ mezclar este flujo con `git pull` o cambios manuales dentro de la aplicación.
 - [Reportes de pruebas JUnit](https://docs.gitlab.com/ci/testing/unit_test_reports/)
 - [SSH en GitLab CI/CD](https://docs.gitlab.com/ci/jobs/ssh_keys/)
 - [Despliegue de Laravel](https://laravel.com/docs/11.x/deployment)
+- [Opciones de propietario y grupo de rsync](https://download.samba.org/pub/rsync/rsync.1)
