@@ -1,4 +1,6 @@
 /.phpunit.cache
+/.cache
+/storage/test-results
 /node_modules
 /public/build
 /public/hot
