@@ -68,15 +68,21 @@ El pipeline de GitLab valida TypeScript, ejecuta las pruebas de Vue, compila los
 recursos y ejecuta las pruebas de Laravel con SQLite en memoria. Publica los
 resultados JUnit y conserva la compilación durante siete días.
 
-La configuración está en `.gitlab-ci.yml` dentro de este directorio y se incluye
-desde `.gitlab-ci.yml` en la raíz del repositorio. Necesita un runner Linux con
-ejecutor Docker y acceso a los registros de imágenes y dependencias.
+La raíz de `main` contiene únicamente la carpeta `backend-laravel/`, con toda la
+aplicación Laravel y Vue. El historial anterior se conserva en los commits.
+
+En GitLab, abre **Settings > CI/CD > General pipelines** y establece
+**CI/CD configuration file** en `backend-laravel/.gitlab-ci.yml`. No hay un archivo
+CI en la raíz del repositorio. El pipeline necesita un runner Linux con ejecutor
+Docker y acceso a los registros de imágenes y dependencias.
 
 Consulta [la guía de migración y despliegue](docs/GITLAB.md) para conservar el
 historial de GitHub, validar la importación y completar los datos del despliegue.
 El CD está preparado para Hestia: despliega `main` después de las pruebas,
 conserva `.env` y `storage/`, respalda el código y comprueba `/up`. Se habilita
 al configurar las variables SSH y `PRODUCTION_DEPLOY_ENABLED=true` en GitLab.
+El paquete contiene exclusivamente el contenido de `backend-laravel/` y sus
+recursos compilados; se instala dentro de la carpeta Laravel existente en Hestia.
 La primera conexión se explica en [HESTIA-SETUP.md](docs/HESTIA-SETUP.md).
 
 ## Producción

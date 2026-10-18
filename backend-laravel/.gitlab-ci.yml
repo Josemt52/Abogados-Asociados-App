@@ -1,5 +1,5 @@
-# Included by the .gitlab-ci.yml at the repository root.
-# All paths below are relative to that root, not to backend-laravel/.
+# GitLab project setting: CI/CD configuration file = backend-laravel/.gitlab-ci.yml
+# Job and artifact paths are relative to the repository root.
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'

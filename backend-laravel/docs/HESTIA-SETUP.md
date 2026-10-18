@@ -89,6 +89,9 @@ se entrega como archivo temporal y el script nunca la imprime.
 
 Los valores no secretos ya están en el pipeline: IP, puerto, usuario, ruta y URL
 de salud. Las variables del proyecto pueden sobrescribirlos cuando sea necesario.
+En **Settings > CI/CD > General pipelines**, establecer **CI/CD configuration
+file** en `backend-laravel/.gitlab-ci.yml` y guardar. `main` contiene únicamente
+la carpeta `backend-laravel/`, por lo que no hay un archivo CI en la raíz.
 Proteger `main`, confirmar que es la rama predeterminada y habilitar un runner
 Linux con ejecutor Docker. Validar el YAML en el editor de pipelines.
 

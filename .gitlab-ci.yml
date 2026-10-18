@@ -1,3 +1,0 @@
-# The application and its CI configuration live in backend-laravel/.
-include:
-  - local: '/backend-laravel/.gitlab-ci.yml'

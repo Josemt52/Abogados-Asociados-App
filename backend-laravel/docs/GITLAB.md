@@ -4,11 +4,14 @@
 
 El destino es `https://gitlab.com/Josemt52/abogados-asociados-app.git` y el origen
 conservado es `https://github.com/Josemt52/Abogados-Asociados-App.git`.
-La aplicación está dentro de `backend-laravel/`; se debe migrar el repositorio
-completo para conservar también el historial anterior a Laravel.
+La raíz actual de `main` contiene únicamente `backend-laravel/`, donde están
+Laravel y el frontend Vue. Los archivos de la versión anterior se retiraron con
+un commit normal; sus commits, autores, fechas y las otras ramas se conservan.
 
-El CI está definido en `backend-laravel/.gitlab-ci.yml` e incluido desde el archivo
-`.gitlab-ci.yml` de la raíz. No cambia los remotos ni publica código por sí solo.
+El CI está definido en `backend-laravel/.gitlab-ci.yml`. Configurar esa ruta en
+**Settings > CI/CD > General pipelines > CI/CD configuration file** de GitLab;
+no hay un `.gitlab-ci.yml` en la raíz. El CI no cambia los remotos ni publica
+código por sí solo.
 Las cuatro ramas originales ya se publicaron en GitLab y sus SHA se compararon
 con GitHub antes de incorporar el nuevo commit de CI/CD. Se creó y verificó un
 respaldo local en `backend-laravel/.cache/migration/`. El primer despliegue requiere
@@ -121,11 +124,14 @@ destino elegido. Conservar GitHub hasta comprobar que la migración está comple
 
 ## 4. Activar y comprobar el CI
 
-1. Confirmar que los dos archivos `.gitlab-ci.yml` están versionados en la rama.
-2. Habilitar un runner Linux con ejecutor Docker. Las imágenes `node:22-bookworm`
+1. Confirmar que `backend-laravel/.gitlab-ci.yml` está versionado en la rama.
+2. En **Settings > CI/CD > General pipelines**, establecer **CI/CD configuration
+   file** en `backend-laravel/.gitlab-ci.yml` y guardar. La ruta se interpreta
+   desde la raíz del repositorio; las rutas de los jobs también parten de ella.
+3. Habilitar un runner Linux con ejecutor Docker. Las imágenes `node:22-bookworm`
    y `php:8.3-cli-bookworm` se ejecutan sin Docker privilegiado ni Docker-in-Docker.
-3. Validar la configuración completa con **Build > Pipeline editor > Validate**.
-4. Enviar un commit o abrir un merge request y comprobar ambos jobs:
+4. Validar la configuración completa con **Build > Pipeline editor > Validate**.
+5. Ejecutar un pipeline de `main` y comprobar los jobs correspondientes:
 
 | Job | Comprobaciones | Resultados |
 | --- | --- | --- |
@@ -156,8 +162,10 @@ El job `deploy-production` utiliza estos destinos, confirmados para esta instala
 | Comprobación HTTP | `https://expedientes.abogadosyasociados.net.pe/up` |
 | Respaldos de código | `/home/josemiguelo/.local/share/abogados-asociados-deploy/backup.*` |
 
-El runner empaqueta el código del SHA validado y el artefacto de Vite. El servidor
-no necesita Node ni acceso a GitLab. Primero instala las dependencias de producción
+El runner empaqueta exclusivamente el contenido de `backend-laravel/` del SHA
+validado y su artefacto de Vite; no envía otros archivos de la raíz del repositorio.
+El servidor no necesita Node ni acceso a GitLab. Primero instala las dependencias
+de producción
 en una carpeta temporal y respalda la instalación actual, incluido `vendor/`.
 Después activa mantenimiento, sincroniza el código, ejecuta `migrate --force`,
 regenera las cachés y solicita `queue:restart`. Finalmente levanta la aplicación
@@ -199,6 +207,7 @@ mezclar este flujo con `git pull` o cambios manuales dentro de la aplicación.
 - [Migración mediante URL de Git](https://docs.gitlab.com/user/import/third_party_systems/repo_by_url/)
 - [Modelo de objetos de Git](https://git-scm.com/docs/gitdatamodel.html)
 - [Configuración de GitLab CI/CD](https://docs.gitlab.com/ci/yaml/)
+- [Ruta personalizada del archivo CI/CD](https://docs.gitlab.com/ci/pipelines/settings/#specify-a-custom-cicd-configuration-file)
 - [Reportes de pruebas JUnit](https://docs.gitlab.com/ci/testing/unit_test_reports/)
 - [SSH en GitLab CI/CD](https://docs.gitlab.com/ci/jobs/ssh_keys/)
 - [Despliegue de Laravel](https://laravel.com/docs/11.x/deployment)
