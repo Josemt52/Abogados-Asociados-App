@@ -5,6 +5,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import { FontSize, TextStyle } from '@tiptap/extension-text-style';
 import StarterKit from '@tiptap/starter-kit';
 import { EditorContent, useEditor } from '@tiptap/vue-3';
+import { Selection } from '@tiptap/pm/state';
 import {
     Bold,
     Italic,
@@ -143,6 +144,45 @@ const editor = useEditor({
 });
 
 const isUnavailable = computed(() => props.disabled || !editor.value);
+
+const focusFromPaper = (event: MouseEvent): void => {
+    const instance = editor.value;
+    const target = event.target;
+
+    if (!instance || props.disabled || event.button !== 0 || !(target instanceof Element)) {
+        return;
+    }
+
+    // Let text selection and the editable header keep their native behavior.
+    if (target.closest('[data-editor-header], input, textarea, select, button, a')) {
+        return;
+    }
+    if (instance.view.dom.contains(target) && target !== instance.view.dom) {
+        return;
+    }
+
+    event.preventDefault();
+    const bounds = instance.view.dom.getBoundingClientRect();
+    const position = bounds.width > 0 && bounds.height > 0
+        ? instance.view.posAtCoords({
+            left: Math.max(bounds.left + 1, Math.min(event.clientX, bounds.right - 1)),
+            top: Math.max(bounds.top + 1, Math.min(event.clientY, bounds.bottom - 1)),
+        })?.pos
+        : null;
+
+    const selection = position !== null && position !== undefined
+        ? Selection.near(instance.state.doc.resolve(position))
+        : event.clientY < bounds.top
+            ? Selection.atStart(instance.state.doc)
+            : Selection.atEnd(instance.state.doc);
+    const transaction = instance.state.tr.setSelection(selection);
+    if (selection.eq(instance.state.selection) && instance.state.storedMarks) {
+        transaction.setStoredMarks(instance.state.storedMarks);
+    }
+    instance.view.dispatch(transaction);
+    // Tiptap defers focus until the next frame; focus now so the first keystroke is kept.
+    instance.view.focus();
+};
 
 const runCommand = (command: (instance: Editor) => void): void => {
     const instance = editor.value;
@@ -420,9 +460,16 @@ watch(
         </div>
 
         <div class="overflow-x-auto p-3 sm:p-6">
-            <div class="mx-auto min-h-[70rem] w-full max-w-[52rem] bg-white px-6 py-10 shadow sm:px-12 sm:py-12">
-                <slot name="before-content" />
-                <EditorContent v-if="editor" :editor="editor" />
+            <div
+                data-testid="editor-paper"
+                class="mx-auto flex min-h-[70rem] w-full max-w-[52rem] cursor-text flex-col bg-white px-4 py-8 shadow sm:px-10 sm:py-10"
+                @mousedown="focusFromPaper"
+            >
+                <div v-if="$slots['before-content']" data-editor-header class="shrink-0 cursor-auto">
+                    <slot name="before-content" />
+                </div>
+                <p class="mb-2 text-sm text-gray-600">Haga clic en el área en blanco para escribir el texto de la resolución.</p>
+                <EditorContent v-if="editor" class="legal-editor-body flex flex-1 flex-col" :editor="editor" />
             </div>
         </div>
     </section>
@@ -430,8 +477,13 @@ watch(
 
 <style scoped>
 :deep(.legal-editor-content) {
+    flex: 1;
     min-height: 48rem;
+    border: 1px solid #d1d5db;
+    border-radius: 0.375rem;
+    padding: 0.75rem 1rem;
     outline: none;
+    cursor: text;
     color: #111827;
     font-family: Arial, sans-serif;
     font-size: 12pt;
@@ -463,5 +515,7 @@ watch(
 
 :deep(.legal-editor-content.ProseMirror-focused) {
     outline: none;
+    border-color: #365e7d;
+    box-shadow: 0 0 0 3px rgb(54 94 125 / 12%);
 }
 </style>

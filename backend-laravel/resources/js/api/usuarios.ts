@@ -1,5 +1,10 @@
 import axios from './axios';
 
+export interface UsuarioRole {
+    id: number;
+    nombre: string;
+}
+
 export interface Usuario {
     id: number;
     nombre: string;
@@ -28,6 +33,11 @@ export interface UpdateUsuarioData {
 }
 
 export const usuariosAPI = {
+    async getRoles(): Promise<UsuarioRole[]> {
+        const response = await axios.get('/usuarios/roles');
+        return response.data;
+    },
+
     async getAll(): Promise<Usuario[]> {
         const response = await axios.get('/usuarios');
         return response.data;

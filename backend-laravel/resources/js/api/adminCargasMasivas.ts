@@ -86,6 +86,11 @@ export const adminCargasMasivasAPI = {
         await axios.post(`/admin/cargas-masivas/items/${id}/reprocesar`);
     },
 
+    async delete(id: number): Promise<{ message: string }> {
+        const response = await axios.delete(`/admin/cargas-masivas/items/${id}`);
+        return response.data as { message: string };
+    },
+
     async download(id: number): Promise<Blob> {
         const response = await axios.get(`/admin/cargas-masivas/items/${id}/download`, {
             responseType: 'blob',

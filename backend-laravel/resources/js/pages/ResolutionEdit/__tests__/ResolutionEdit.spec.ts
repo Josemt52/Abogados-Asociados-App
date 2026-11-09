@@ -10,10 +10,13 @@ const mocks = vi.hoisted(() => ({
     push: vi.fn(),
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
+    leaveGuard: vi.fn(),
+    updateGuard: vi.fn(),
 }));
 
 vi.mock('vue-router', () => ({
-    onBeforeRouteLeave: vi.fn(),
+    onBeforeRouteLeave: mocks.leaveGuard,
+    onBeforeRouteUpdate: mocks.updateGuard,
     useRoute: () => ({
         params: { expedienteId: '10', resolucionId: '20' },
     }),
@@ -147,6 +150,69 @@ describe('ResolutionEdit', () => {
             expect.arrayContaining(['min-h-0', 'flex-1', 'overflow-y-auto']),
         );
 
+        wrapper.unmount();
+    });
+
+    it('guarda con Ctrl+S sin abrir el diálogo de guardar página del navegador', async () => {
+        const wrapper = mount(ResolutionEdit, {
+            global: { stubs: { RichTextEditor: RichTextEditorStub } },
+        });
+        await flushPromises();
+        await wrapper.get('#header-materia').setValue('Materia corregida');
+
+        const event = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true });
+        wrapper.get('#header-materia').element.dispatchEvent(event);
+        await flushPromises();
+
+        expect(event.defaultPrevented).toBe(true);
+        expect(mocks.saveEditor).toHaveBeenCalledOnce();
+        expect(mocks.toastSuccess).toHaveBeenCalledWith('Borrador guardado correctamente.');
+        wrapper.unmount();
+    });
+
+    it('protege cambios al pasar directamente a otra resolución del mismo editor', async () => {
+        const wrapper = mount(ResolutionEdit, {
+            global: { stubs: { RichTextEditor: RichTextEditorStub } },
+        });
+        await flushPromises();
+        await wrapper.get('#header-materia').setValue('Sin guardar');
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        const guard = mocks.updateGuard.mock.calls[mocks.updateGuard.mock.calls.length - 1]?.[0] as (
+            to: { params: Record<string, string> }, from: { params: Record<string, string> },
+        ) => boolean;
+
+        expect(guard(
+            { params: { expedienteId: '10', resolucionId: '21' } },
+            { params: { expedienteId: '10', resolucionId: '20' } },
+        )).toBe(false);
+        expect(confirm).toHaveBeenCalledOnce();
+        expect(guard(
+            { params: { expedienteId: '10', resolucionId: '20' } },
+            { params: { expedienteId: '10', resolucionId: '20' } },
+        )).toBe(true);
+        confirm.mockRestore();
+        wrapper.unmount();
+    });
+
+    it('evita abandonar el editor o duplicar el guardado mientras se guarda el borrador', async () => {
+        let finishSave!: (value: typeof editorPayload) => void;
+        mocks.saveEditor.mockReturnValue(new Promise(resolve => { finishSave = resolve; }));
+        const wrapper = mount(ResolutionEdit, {
+            global: { stubs: { RichTextEditor: RichTextEditorStub } },
+        });
+        await flushPromises();
+        await wrapper.get('#header-materia').setValue('Materia corregida');
+        await wrapper.get('main').trigger('keydown', { key: 's', ctrlKey: true });
+        await wrapper.get('main').trigger('keydown', { key: 's', ctrlKey: true });
+
+        expect(mocks.saveEditor).toHaveBeenCalledOnce();
+        const guard = mocks.leaveGuard.mock.calls[mocks.leaveGuard.mock.calls.length - 1]?.[0] as (to: { name: string }) => boolean;
+        expect(guard({ name: 'expediente-detail' })).toBe(false);
+        expect(guard({ name: 'login' })).toBe(true);
+
+        finishSave(structuredClone(editorPayload));
+        await flushPromises();
+        expect(guard({ name: 'expediente-detail' })).toBe(true);
         wrapper.unmount();
     });
 });

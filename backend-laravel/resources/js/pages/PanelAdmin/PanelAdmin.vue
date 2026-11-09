@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { AlertCircle, Check, Download, FileText, RefreshCw, Search, Settings } from '@lucide/vue';
+import { AlertCircle, Check, Download, FileText, RefreshCw, Search, Settings, Trash2 } from '@lucide/vue';
 import {
     adminCargasMasivasAPI,
     type AdminImportItem,
@@ -26,6 +26,8 @@ const filterStatus = ref<FilterStatus>('');
 const searchTerm = ref('');
 const selectedItem = ref<AdminImportItem | null>(null);
 const showReview = ref(false);
+const itemToDelete = ref<AdminImportItem | null>(null);
+const deleting = ref(false);
 const summary = reactive({ pendientes: 0, revision: 0, errores: 0 });
 const configuration = reactive<ImportConfiguration>({
     registro_automatico: true,
@@ -84,6 +86,9 @@ const loadItems = async (page = 1): Promise<void> => {
         lastPage.value = response.items.last_page;
         totalItems.value = response.items.total;
         Object.assign(summary, response.resumen);
+        if (page > response.items.last_page) {
+            await loadItems(response.items.last_page);
+        }
     } catch {
         items.value = [];
     } finally {
@@ -181,6 +186,26 @@ const download = async (item: AdminImportItem): Promise<void> => {
     }
 };
 
+const closeDelete = (): void => {
+    if (!deleting.value) itemToDelete.value = null;
+};
+
+const deleteItem = async (): Promise<void> => {
+    if (!itemToDelete.value || deleting.value) return;
+
+    deleting.value = true;
+    try {
+        const result = await adminCargasMasivasAPI.delete(itemToDelete.value.id);
+        itemToDelete.value = null;
+        toast.success(result.message);
+        await loadItems(currentPage.value);
+    } catch {
+        // El interceptor presenta el error; el documento sigue disponible.
+    } finally {
+        deleting.value = false;
+    }
+};
+
 const confidenceText = (confidence: number | null): string =>
     confidence === null ? '—' : `${Math.round(confidence * 100)}%`;
 
@@ -197,7 +222,7 @@ onMounted(async () => {
                     <p class="text-sm font-bold uppercase tracking-wider text-violet-700">Administración · Cargas masivas</p>
                     <h1 class="mt-1 text-3xl font-bold text-slate-950">Documentos que requieren revisión</h1>
                     <p class="mt-2 text-base text-slate-700">
-                        Revise primero los documentos pendientes. Puede corregir sus datos, resolver duplicados o volver a procesarlos.
+                        Revise primero los documentos pendientes. Puede corregir sus datos, resolver duplicados, volver a procesarlos o eliminarlos.
                     </p>
                 </div>
                 <Button variant="outline" :disabled="loading" @click="loadItems(currentPage)">
@@ -361,6 +386,16 @@ onMounted(async () => {
                                         >
                                             Reprocesar
                                         </Button>
+                                        <Button
+                                            v-if="item.estado !== 'registrado'"
+                                            variant="danger"
+                                            size="sm"
+                                            :aria-label="`Eliminar documento ${item.nombre}`"
+                                            @click="itemToDelete = item"
+                                        >
+                                            <template #icon><Trash2 class="h-4 w-4" aria-hidden="true" /></template>
+                                            Eliminar
+                                        </Button>
                                     </div>
                                 </td>
                             </tr>
@@ -382,6 +417,18 @@ onMounted(async () => {
                 </div>
             </section>
         </div>
+
+        <Modal :open="itemToDelete !== null" title="Eliminar documento" @close="closeDelete">
+            <div class="space-y-5">
+                <p class="text-slate-900">¿Desea eliminar el documento <strong class="break-words">{{ itemToDelete?.nombre }}</strong>?</p>
+                <p class="text-sm text-slate-700">Se eliminará el archivo pendiente de revisión. Esta acción no se puede deshacer.</p>
+                <p v-if="itemToDelete?.es_duplicado" class="text-sm text-slate-700">El expediente existente y sus documentos registrados se conservarán.</p>
+                <div class="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-5">
+                    <Button variant="outline" :disabled="deleting" @click="closeDelete">Cancelar</Button>
+                    <Button variant="danger" :loading="deleting" @click="deleteItem">Eliminar documento</Button>
+                </div>
+            </div>
+        </Modal>
 
         <Modal :open="showReview" title="Revisar documento" size="xl" @close="showReview = false">
             <form class="space-y-5" @submit.prevent="approve">

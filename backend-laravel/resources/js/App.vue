@@ -1,9 +1,24 @@
 <script setup lang="ts">
-import { RouterView } from 'vue-router';
+import { watch } from 'vue';
+import { RouterView, useRoute, useRouter } from 'vue-router';
 import ToastContainer from '@/components/ToastContainer.vue';
 import { useAuth } from '@/composables/useAuth';
 
-const { isLoading } = useAuth();
+const route = useRoute();
+const router = useRouter();
+const { isLoading, isAuthenticated, isAdmin } = useAuth();
+
+watch(isAuthenticated, (authenticated) => {
+  if (!authenticated && route.matched.some(record => record.meta.requiresAuth)) {
+    void router.replace({ name: 'login', query: { redirect: route.fullPath } });
+  }
+});
+
+watch(isAdmin, (admin) => {
+  if (!admin && isAuthenticated.value && route.matched.some(record => record.meta.requiresAdmin)) {
+    void router.replace({ name: 'main' });
+  }
+});
 </script>
 
 <template>

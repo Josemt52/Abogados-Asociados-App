@@ -105,7 +105,9 @@ class CargaMasiva extends Model
             'total' => (int) $this->total_archivos,
             'recibidos' => (int) $this->archivos_recibidos,
             'procesados' => (int) $this->procesados,
-            'progreso' => (int) floor(((int) $this->procesados / $total) * 100),
+            'progreso' => $this->estado === 'completado' && (int) $this->total_archivos === 0
+                ? 100
+                : (int) floor(((int) $this->procesados / $total) * 100),
         ];
     }
 }

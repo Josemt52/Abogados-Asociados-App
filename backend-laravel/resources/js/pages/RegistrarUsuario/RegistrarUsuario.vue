@@ -5,6 +5,7 @@ import { Lock, User, UserCheck } from '@lucide/vue';
 import { usuariosAPI } from '@/api';
 import { useToast } from '@/composables/useToast';
 import Button from '@/components/UI/Button.vue';
+import BackButton from '@/components/UI/BackButton.vue';
 
 interface Rol {
   id: number;
@@ -56,16 +57,13 @@ function apiErrorMessage(error: unknown, fallback: string) {
   );
 }
 
-function loadRoles() {
+async function loadRoles() {
   loadingRoles.value = true;
 
   try {
-    // Son los roles definidos por los seeders y las validaciones de Laravel.
-    roles.value = [
-      { id: 1, nombre: 'ADMIN' },
-      { id: 2, nombre: 'USUARIO' },
-    ];
-    formData.rol = 'USUARIO';
+    roles.value = await usuariosAPI.getRoles();
+    formData.rol = roles.value.find((role) => role.nombre === 'USUARIO')?.nombre
+      ?? roles.value[0]?.nombre ?? '';
   } catch (error) {
     console.error('Error al cargar roles:', error);
     toast.error('No se pudieron cargar los roles disponibles');
@@ -97,6 +95,10 @@ function validateForm() {
     nextErrors.confirmarPassword = 'Las contraseñas no coinciden';
   }
 
+  if (!roles.value.some((role) => role.nombre === formData.rol)) {
+    nextErrors.rol = 'Selecciona un rol disponible';
+  }
+
   errors.value = nextErrors;
   return Object.keys(nextErrors).length === 0;
 }
@@ -116,16 +118,17 @@ async function handleSubmit() {
 
   try {
     const selectedRole = roles.value.find((role) => role.nombre === formData.rol);
+    if (!selectedRole) return;
 
     await usuariosAPI.create({
-      nombre: formData.nombre,
-      username: formData.username,
+      nombre: formData.nombre.trim(),
+      username: formData.username.trim(),
       password: formData.password,
-      rol_id: selectedRole?.id ?? 2,
+      rol_id: selectedRole.id,
     });
 
     toast.success('Usuario registrado correctamente');
-    await router.push('/usuarios');
+    await router.replace({ name: 'admin-usuarios' });
   } catch (error) {
     toast.error(apiErrorMessage(error, 'Error al registrar usuario'));
   } finally {
@@ -134,15 +137,16 @@ async function handleSubmit() {
 }
 
 function displayRoleName(role: string) {
-  return role.charAt(0).toUpperCase() + role.slice(1);
+  return role === 'ADMIN' ? 'Administrador' : role === 'USUARIO' ? 'Usuario' : role;
 }
 
 onMounted(loadRoles);
 </script>
 
 <template>
-  <div class="mx-auto max-w-2xl">
+  <div class="mx-auto max-w-2xl px-4 py-8 sm:px-6">
     <div class="rounded-lg border border-gray-200 bg-white p-8 shadow-sm">
+      <BackButton fallback="/paneladmin/usuarios" class="mb-6" />
       <div class="mb-6">
         <h1 class="mb-2 text-2xl font-bold text-gray-900">
           Registrar Nuevo Usuario
@@ -237,6 +241,7 @@ onMounted(loadRoles);
                 v-model="formData.password"
                 type="password"
                 name="password"
+                autocomplete="new-password"
                 :class="[
                   'block w-full rounded-md border py-2 pl-10 pr-3 shadow-sm placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500',
                   errors.password ? 'border-red-500' : 'border-gray-300',
@@ -269,6 +274,7 @@ onMounted(loadRoles);
                 v-model="formData.confirmarPassword"
                 type="password"
                 name="confirmarPassword"
+                autocomplete="new-password"
                 :class="[
                   'block w-full rounded-md border py-2 pl-10 pr-3 shadow-sm placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500',
                   errors.confirmarPassword ? 'border-red-500' : 'border-gray-300',
@@ -324,13 +330,19 @@ onMounted(loadRoles);
               </option>
             </select>
           </div>
+          <p v-if="errors.rol" class="mt-1 text-sm text-red-600">{{ errors.rol }}</p>
+          <p v-if="!loadingRoles && roles.length === 0" class="mt-2 text-sm text-red-600">
+            No se pudieron cargar los roles.
+            <button type="button" class="font-bold underline" @click="loadRoles">Reintentar</button>
+          </p>
         </div>
 
         <div class="flex justify-end space-x-4 border-t border-gray-200 pt-6">
           <Button
             type="button"
             variant="outline"
-            @click="router.push('/main')"
+            :disabled="loading"
+            @click="router.push({ name: 'admin-usuarios' })"
           >
             Cancelar
           </Button>
@@ -338,6 +350,7 @@ onMounted(loadRoles);
             type="submit"
             variant="primary"
             :loading="loading"
+            :disabled="loadingRoles || roles.length === 0"
           >
             Registrar Usuario
           </Button>

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { JSONContent } from '@tiptap/core';
 import { ArrowLeft, CircleCheck, FilePenLine, Save } from '@lucide/vue';
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import {
     expedientesAPI,
     type ResolutionEditorHeaderData,
@@ -197,7 +197,16 @@ const saveDraft = async (showSuccess = true): Promise<boolean> => {
 };
 
 const handleSave = (): void => {
-    void saveDraft();
+    if (!isBusy.value) {
+        void saveDraft();
+    }
+};
+
+const handleKeyDown = (event: KeyboardEvent): void => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        handleSave();
+    }
 };
 
 const handleFinalize = async (): Promise<void> => {
@@ -275,12 +284,24 @@ const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
     event.returnValue = '';
 };
 
-onBeforeRouteLeave(() => {
+const confirmNavigation = (): boolean => {
+    if (!allowLeave && (saving.value || finalizing.value)) {
+        return false;
+    }
+
     if (allowLeave || !isDirty.value) {
         return true;
     }
 
     return window.confirm('Hay cambios sin guardar. ¿Desea salir y descartarlos?');
+};
+
+onBeforeRouteLeave((to) => to.name === 'login' || confirmNavigation());
+onBeforeRouteUpdate((to, from) => {
+    if (to.params.expedienteId === from.params.expedienteId && to.params.resolucionId === from.params.resolucionId) {
+        return true;
+    }
+    return confirmNavigation();
 });
 
 watch([expedienteId, resolucionId], () => void loadEditor(), { immediate: true });
@@ -292,7 +313,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <main class="flex h-screen h-dvh flex-col overflow-hidden bg-gray-100" aria-label="Editor de resolución">
+    <main class="flex h-screen h-dvh flex-col overflow-hidden bg-gray-100" aria-label="Editor de resolución" @keydown="handleKeyDown">
         <header class="relative z-20 shrink-0 border-b border-gray-400 bg-white text-gray-950">
             <div class="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:px-6">
                 <div class="min-w-0">
@@ -325,6 +346,8 @@ onBeforeUnmount(() => {
                         size="lg"
                         :loading="saving"
                         :disabled="!payload || !isDirty || finalizing"
+                        title="Guardar borrador (Ctrl+S o ⌘S)"
+                        aria-keyshortcuts="Control+s Meta+s"
                         @click="handleSave"
                     >
                         <template #icon><Save class="h-5 w-5" /></template>

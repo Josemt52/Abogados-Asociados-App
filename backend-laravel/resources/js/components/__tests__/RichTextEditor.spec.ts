@@ -1,6 +1,8 @@
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { VueWrapper } from '@vue/test-utils';
+import type { Editor } from '@tiptap/core';
+import { EditorContent } from '@tiptap/vue-3';
 import RichTextEditor from '@/components/RichTextEditor.vue';
 
 const emptyDocument = {
@@ -19,6 +21,8 @@ const waitForEditor = async (): Promise<void> => {
 afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
 });
 
 describe('RichTextEditor', () => {
@@ -110,5 +114,83 @@ describe('RichTextEditor', () => {
         await wrapper.setProps({ disabled: true });
         expect(wrapper.get('button[aria-label="Lista numerada"]').attributes('disabled')).toBeDefined();
         expect(wrapper.get('button[aria-label="Cursiva"]').attributes('disabled')).toBeDefined();
+    });
+
+    it('permite empezar a escribir al pulsar el espacio vacío de la hoja', async () => {
+        wrapper = mount(RichTextEditor, {
+            attachTo: document.body,
+            props: { modelValue: {
+                type: 'doc',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Texto inicial' }] }],
+            } },
+        });
+        await waitForEditor();
+        const instance = wrapper.getComponent(EditorContent).props('editor') as Editor;
+        instance.commands.setTextSelection(1);
+
+        wrapper.get('[data-testid="editor-paper"]').element.dispatchEvent(new MouseEvent('mousedown', {
+            button: 0, bubbles: true, cancelable: true,
+        }));
+
+        expect(instance.state.selection.from).toBe(instance.state.doc.content.size - 1);
+        expect(document.activeElement).toBe(wrapper.get('[role="textbox"]').element);
+        instance.commands.insertContent(' añadido');
+        expect(wrapper.get('[role="textbox"]').text()).toBe('Texto inicial añadido');
+        expect(wrapper.emitted('update:modelValue')).toBeTruthy();
+    });
+
+    it('sitúa el cursor junto a la línea pulsada desde los márgenes sin desplazar la hoja', async () => {
+        wrapper = mount(RichTextEditor, {
+            props: { modelValue: {
+                type: 'doc',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Texto inicial' }] }],
+            } },
+        });
+        await waitForEditor();
+        const instance = wrapper.getComponent(EditorContent).props('editor') as Editor;
+        vi.spyOn(instance.view.dom, 'getBoundingClientRect').mockReturnValue({
+            left: 100, right: 600, top: 200, bottom: 900, width: 500, height: 700,
+        } as DOMRect);
+        const locatePosition = vi.spyOn(instance.view, 'posAtCoords').mockReturnValue({ pos: 4, inside: 0 });
+
+        await wrapper.get('[data-testid="editor-paper"]').trigger('mousedown', {
+            button: 0, clientX: 70, clientY: 240,
+        });
+
+        expect(locatePosition).toHaveBeenCalledWith({ left: 101, top: 240 });
+        expect(instance.state.selection.from).toBe(4);
+    });
+
+    it('conserva el formato elegido al enfocar de nuevo una hoja vacía', async () => {
+        wrapper = mount(RichTextEditor, { attachTo: document.body, props: { modelValue: emptyDocument } });
+        await waitForEditor();
+        await wrapper.get('button[aria-label="Negrita"]').trigger('click');
+
+        wrapper.get('[data-testid="editor-paper"]').element.dispatchEvent(new MouseEvent('mousedown', {
+            button: 0, bubbles: true, cancelable: true,
+        }));
+
+        const instance = wrapper.getComponent(EditorContent).props('editor') as Editor;
+        expect(document.activeElement).toBe(wrapper.get('[role="textbox"]').element);
+        instance.commands.insertContent('Texto en negrita');
+        expect(wrapper.get('[role="textbox"] strong').text()).toBe('Texto en negrita');
+    });
+
+    it('respeta el foco de la cabecera y no activa la escritura mientras está deshabilitado', async () => {
+        wrapper = mount(RichTextEditor, {
+            attachTo: document.body,
+            props: { modelValue: emptyDocument },
+            slots: { 'before-content': '<label>Expediente<input id="test-header" /></label>' },
+        });
+        await waitForEditor();
+        const input = wrapper.get<HTMLInputElement>('#test-header');
+        input.element.focus();
+        await input.trigger('mousedown', { button: 0 });
+        expect(document.activeElement).toBe(input.element);
+
+        await wrapper.setProps({ disabled: true });
+        await wrapper.get('[data-testid="editor-paper"]').trigger('mousedown', { button: 0 });
+        expect(document.activeElement).toBe(input.element);
+        expect(wrapper.get('[role="textbox"]').attributes('contenteditable')).toBe('false');
     });
 });

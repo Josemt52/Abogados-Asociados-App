@@ -53,6 +53,10 @@ Abre `http://localhost:8000`. Vite solo sirve los recursos durante el desarrollo
 
 La carga para usuarios está en `/carga-masiva`. La revisión interna está separada en `/paneladmin` y exige una cuenta con rol `ADMIN`; no se enlaza desde la interfaz normal.
 
+El panel permite revisar, reprocesar y eliminar documentos pendientes con confirmación. Eliminar una carga duplicada conserva el expediente y sus documentos registrados. La pestaña **Gestión de usuarios** abre `/paneladmin/usuarios`, donde se pueden crear, editar y eliminar cuentas; se protege la cuenta del administrador actual y se conserva al menos un administrador.
+
+La autenticación usa JWT. Las rutas protegidas comprueban la sesión y el rol con Laravel; al vencer el token se solicita iniciar sesión nuevamente. Consulta los hallazgos y las comprobaciones de navegación, sesiones y editor en [la auditoría funcional](docs/AUDITORIA-FUNCIONAL.md).
+
 ## Validación
 
 ```powershell

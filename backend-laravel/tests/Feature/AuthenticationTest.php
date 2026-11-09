@@ -73,4 +73,56 @@ class AuthenticationTest extends TestCase
 
         $this->withToken($adminToken)->getJson('/api/usuarios')->assertOk();
     }
+
+    public function test_logout_revokes_the_jwt_for_subsequent_requests(): void
+    {
+        $role = Role::create(['nombre' => 'ADMIN']);
+        $user = User::create([
+            'nombre' => 'Administrador',
+            'username' => 'admin',
+            'password' => 'secret123',
+            'rol_id' => $role->id,
+        ]);
+        $token = JWTAuth::fromUser($user);
+
+        $this->withToken($token)->postJson('/api/auth/logout')->assertOk();
+        auth('api')->forgetUser();
+        $this->withToken($token)->getJson('/api/auth/me')->assertUnauthorized();
+    }
+
+    public function test_me_returns_the_current_database_role_instead_of_the_token_claim(): void
+    {
+        $adminRole = Role::create(['nombre' => 'ADMIN']);
+        $userRole = Role::create(['nombre' => 'USUARIO']);
+        $user = User::create([
+            'nombre' => 'Administrador',
+            'username' => 'admin',
+            'password' => 'secret123',
+            'rol_id' => $adminRole->id,
+        ]);
+        $token = JWTAuth::fromUser($user);
+        $user->update(['rol_id' => $userRole->id]);
+        auth('api')->forgetUser();
+
+        $this->withToken($token)->getJson('/api/auth/me')
+            ->assertOk()
+            ->assertJsonPath('rol.nombre', 'USUARIO');
+        auth('api')->forgetUser();
+        $this->withToken($token)->getJson('/api/usuarios')->assertForbidden();
+    }
+
+    public function test_expired_jwt_cannot_read_the_authenticated_user(): void
+    {
+        $role = Role::create(['nombre' => 'USUARIO']);
+        $user = User::create([
+            'nombre' => 'Usuario',
+            'username' => 'usuario',
+            'password' => 'secret123',
+            'rol_id' => $role->id,
+        ]);
+        $token = JWTAuth::fromUser($user);
+        $this->travel(2)->days();
+
+        $this->withToken($token)->getJson('/api/auth/me')->assertUnauthorized();
+    }
 }

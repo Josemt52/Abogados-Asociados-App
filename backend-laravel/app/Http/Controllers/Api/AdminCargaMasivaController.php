@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\ProcessCargaMasivaItem;
 use App\Models\CargaMasivaItem;
 use App\Models\ConfiguracionCargaMasiva;
+use App\Models\Expediente;
 use App\Services\CargaMasivaProcessor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -171,6 +172,53 @@ class AdminCargaMasivaController extends Controller
         }
 
         return response()->json(['message' => 'El documento fue enviado nuevamente a procesamiento.'], 202);
+    }
+
+    public function destroy(CargaMasivaItem $item): JsonResponse
+    {
+        DB::transaction(function () use ($item): void {
+            $locked = CargaMasivaItem::query()->lockForUpdate()->findOrFail($item->id);
+
+            abort_unless(in_array($locked->estado, [
+                CargaMasivaItem::ESTADO_PENDIENTE,
+                CargaMasivaItem::ESTADO_REVISION,
+                CargaMasivaItem::ESTADO_ERROR,
+            ], true) && $locked->archivo_id === null, 409, 'Solo se pueden eliminar documentos pendientes de revisión que no estén registrados.');
+
+            $path = $locked->ruta_almacenamiento;
+            $expedienteId = $locked->expediente_id;
+            // Serializa los cambios del lote antes de leer sus contadores o
+            // revisiones; evita snapshots antiguos con borrados concurrentes.
+            $carga = $locked->carga()->lockForUpdate()->firstOrFail();
+            $locked->delete();
+
+            // Un duplicado pendiente puede señalar un expediente existente.
+            // Se conserva ese expediente y sus archivos al descartar la carga.
+            if ($expedienteId !== null) {
+                $expediente = Expediente::query()->lockForUpdate()->find($expedienteId);
+                if ($expediente !== null) {
+                    $expediente->forceFill([
+                        'requiere_revision' => CargaMasivaItem::query()
+                            ->where('expediente_id', $expedienteId)
+                            ->where('estado', CargaMasivaItem::ESTADO_REVISION)
+                            ->where('motivo_revision', 'numero_duplicado')
+                            ->exists(),
+                    ])->save();
+                }
+            }
+
+            $carga->decrement('total_archivos');
+            $carga->actualizarContadores();
+
+            // Si falla el almacenamiento, se revierte la eliminación en BD
+            // para que el administrador pueda volver a intentarlo.
+            if (filled($path)) {
+                $disk = Storage::disk((string) config('carga_masiva.disk', 'local'));
+                abort_if($disk->exists($path) && ! $disk->delete($path), 500, 'No se pudo eliminar el archivo original. Inténtalo nuevamente.');
+            }
+        });
+
+        return response()->json(['message' => 'El documento fue eliminado correctamente.']);
     }
 
     public function download(CargaMasivaItem $item): StreamedResponse|JsonResponse

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { RouterView, useRouter } from 'vue-router';
-import { ArrowLeft, LogOut, Shield } from '@lucide/vue';
+import { RouterView, useRoute, useRouter } from 'vue-router';
+import { ArrowLeft, FileText, LogOut, Shield, Users } from '@lucide/vue';
 import { authAPI } from '@/api';
 import { useAuth } from '@/composables/useAuth';
 
 const router = useRouter();
+const route = useRoute();
 const { user, logout } = useAuth();
 
 const handleLogout = async (): Promise<void> => {
@@ -52,6 +53,33 @@ const handleLogout = async (): Promise<void> => {
                 </div>
             </div>
         </header>
+
+        <nav aria-label="Administración" class="border-b border-slate-200 bg-white">
+            <div class="mx-auto flex max-w-7xl flex-wrap gap-2 px-4 py-3 sm:px-6 lg:px-8">
+                <RouterLink
+                    :to="{ name: 'panel-admin' }"
+                    :aria-current="route.name === 'panel-admin' ? 'page' : undefined"
+                    :class="[
+                        'inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-bold focus:outline-none focus:ring-4 focus:ring-blue-200',
+                        route.name === 'panel-admin' ? 'bg-blue-100 text-blue-950' : 'text-slate-700 hover:bg-slate-100',
+                    ]"
+                >
+                    <FileText class="h-5 w-5" aria-hidden="true" />
+                    Revisión de documentos
+                </RouterLink>
+                <RouterLink
+                    :to="{ name: 'admin-usuarios' }"
+                    :aria-current="route.path.startsWith('/paneladmin/usuarios') ? 'page' : undefined"
+                    :class="[
+                        'inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-bold focus:outline-none focus:ring-4 focus:ring-blue-200',
+                        route.path.startsWith('/paneladmin/usuarios') ? 'bg-blue-100 text-blue-950' : 'text-slate-700 hover:bg-slate-100',
+                    ]"
+                >
+                    <Users class="h-5 w-5" aria-hidden="true" />
+                    Gestión de usuarios
+                </RouterLink>
+            </div>
+        </nav>
 
         <main>
             <RouterView />

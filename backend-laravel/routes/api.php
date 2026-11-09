@@ -66,11 +66,13 @@ Route::middleware('auth:api')->group(function () {
     Route::middleware('role:ADMIN')->group(function () {
         Route::get('/admin/cargas-masivas/items', [AdminCargaMasivaController::class, 'index']);
         Route::get('/admin/cargas-masivas/items/{item}', [AdminCargaMasivaController::class, 'show']);
+        Route::delete('/admin/cargas-masivas/items/{item}', [AdminCargaMasivaController::class, 'destroy']);
         Route::get('/admin/cargas-masivas/items/{item}/download', [AdminCargaMasivaController::class, 'download']);
         Route::post('/admin/cargas-masivas/items/{item}/aprobar', [AdminCargaMasivaController::class, 'approve']);
         Route::post('/admin/cargas-masivas/items/{item}/reprocesar', [AdminCargaMasivaController::class, 'retry']);
         Route::get('/admin/cargas-masivas/configuracion', [AdminCargaMasivaController::class, 'configuration']);
         Route::put('/admin/cargas-masivas/configuracion', [AdminCargaMasivaController::class, 'updateConfiguration']);
+        Route::get('/usuarios/roles', [UsuarioController::class, 'roles']);
         Route::apiResource('usuarios', UsuarioController::class);
         Route::get('/contacto', [ContactController::class, 'index']);
         Route::get('/contacto/{id}', [ContactController::class, 'show']);

@@ -3,13 +3,21 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class UsuarioController extends Controller
 {
+    public function roles()
+    {
+        return response()->json(Role::query()->orderBy('nombre')->get(['id', 'nombre']));
+    }
+
     /**
      * Display a listing of users.
      */
@@ -73,12 +81,32 @@ class UsuarioController extends Controller
             'rol_id' => 'sometimes|required|exists:roles,id',
         ]);
 
-        if (isset($validated['password'])) {
+        if (filled($validated['password'] ?? null)) {
             $validated['password'] = Hash::make($validated['password']);
+        } else {
+            unset($validated['password']);
         }
 
-        $usuario->update($validated);
-        $usuario->load('rol');
+        $usuario = DB::transaction(function () use ($id, $validated) {
+            // Serializar los cambios de administradores evita que dos peticiones
+            // concurrentes eliminen o degraden a los últimos administradores.
+            $adminRole = Role::query()->where('nombre', 'ADMIN')->lockForUpdate()->first();
+            $usuario = User::findOrFail($id);
+
+            if (isset($validated['rol_id']) && (int) $validated['rol_id'] !== (int) $usuario->rol_id) {
+                if ((int) auth('api')->id() === (int) $usuario->id) {
+                    throw ValidationException::withMessages([
+                        'rol_id' => 'No puedes cambiar tu propio rol de administrador.',
+                    ]);
+                }
+
+                $this->ensureAnotherAdmin($usuario, $adminRole);
+            }
+
+            $usuario->update($validated);
+
+            return $usuario->load('rol');
+        });
 
         return response()->json([
             'message' => 'Usuario actualizado exitosamente',
@@ -102,10 +130,25 @@ class UsuarioController extends Controller
             ], 400);
         }
 
-        $usuario->delete();
+        DB::transaction(function () use ($id): void {
+            $adminRole = Role::query()->where('nombre', 'ADMIN')->lockForUpdate()->first();
+            $usuario = User::findOrFail($id);
+            $this->ensureAnotherAdmin($usuario, $adminRole);
+            $usuario->delete();
+        });
 
         return response()->json([
             'message' => 'Usuario eliminado exitosamente',
         ]);
+    }
+
+    private function ensureAnotherAdmin(User $usuario, ?Role $adminRole): void
+    {
+        if ($adminRole && (int) $usuario->rol_id === (int) $adminRole->id
+            && !User::query()->where('rol_id', $adminRole->id)->whereKeyNot($usuario->id)->exists()) {
+            throw ValidationException::withMessages([
+                'rol_id' => 'El sistema debe conservar al menos un administrador.',
+            ]);
+        }
     }
 }

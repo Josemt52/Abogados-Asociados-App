@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
-import { useAuth } from '@/composables/useAuth';
+import { useAuth, validateSession } from '@/composables/useAuth';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -73,7 +73,25 @@ const routes: RouteRecordRaw[] = [
         name: 'panel-admin',
         component: () => import('@/pages/PanelAdmin/PanelAdmin.vue'),
       },
+      {
+        path: 'usuarios',
+        name: 'admin-usuarios',
+        component: () => import('@/pages/Usuarios/Usuarios.vue'),
+      },
+      {
+        path: 'usuarios/nuevo',
+        name: 'admin-usuario-new',
+        component: () => import('@/pages/RegistrarUsuario/RegistrarUsuario.vue'),
+      },
     ],
+  },
+  {
+    path: '/usuarios',
+    redirect: { name: 'admin-usuarios' },
+  },
+  {
+    path: '/usuarios/registrar',
+    redirect: { name: 'admin-usuario-new' },
   },
   {
     path: '/:pathMatch(.*)*',
@@ -87,14 +105,18 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 });
 
-router.beforeEach((to) => {
-  const { isAuthenticated, isAdmin } = useAuth();
+router.beforeEach(async (to) => {
+  const { isAdmin, token } = useAuth();
+  const requiresAuth = to.matched.some((record) => record.meta.requiresAuth);
+  const validSession = (requiresAuth || to.name === 'login') && token.value
+    ? await validateSession()
+    : false;
 
-  if (to.name === 'login' && isAuthenticated.value) {
+  if (to.name === 'login' && validSession) {
     return { name: 'main', replace: true };
   }
 
-  if (to.matched.some((record) => record.meta.requiresAuth) && !isAuthenticated.value) {
+  if (requiresAuth && !validSession) {
     return {
       name: 'login',
       query: { redirect: to.fullPath },

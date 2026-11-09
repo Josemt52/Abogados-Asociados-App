@@ -10,7 +10,7 @@ import {
   UserPlus,
 } from '@lucide/vue';
 import { usuariosAPI } from '@/api';
-import { useAuth } from '@/composables/useAuth';
+import { updateAuthenticatedUser, useAuth } from '@/composables/useAuth';
 import { useToast } from '@/composables/useToast';
 import Button from '@/components/UI/Button.vue';
 import Modal from '@/components/UI/Modal.vue';
@@ -49,6 +49,7 @@ const isAdmin = computed(
 );
 
 const usuarios = ref<User[]>([]);
+const roles = ref<User['rol'][]>([]);
 const loading = ref(true);
 const searchTerm = ref('');
 const showEditModal = ref(false);
@@ -119,8 +120,12 @@ async function refetch() {
   loading.value = true;
 
   try {
-    const response = await usuariosAPI.getAll();
+    const [response, availableRoles] = await Promise.all([
+      usuariosAPI.getAll(),
+      usuariosAPI.getRoles(),
+    ]);
     usuarios.value = Array.isArray(response) ? (response as User[]) : [];
+    roles.value = availableRoles;
   } catch (error) {
     usuarios.value = [];
     toast.error(apiErrorMessage(error, 'Error al cargar usuarios'));
@@ -146,11 +151,13 @@ function handleDeleteClick(usuario: User) {
 }
 
 function closeEditModal() {
+  if (isSubmitting.value) return;
   showEditModal.value = false;
   selectedUser.value = null;
 }
 
 function closeDeleteModal() {
+  if (isSubmitting.value) return;
   showDeleteModal.value = false;
   selectedUser.value = null;
 }
@@ -178,9 +185,13 @@ async function handleEditSubmit() {
       updateData.password = editFormData.password;
     }
 
-    await usuariosAPI.update(selectedUser.value.id, updateData);
+    const updatedUser = await usuariosAPI.update(selectedUser.value.id, updateData);
+    if (updatedUser.rol) {
+      updateAuthenticatedUser({ ...updatedUser, rol: updatedUser.rol });
+    }
     toast.success('Usuario actualizado correctamente');
-    closeEditModal();
+    showEditModal.value = false;
+    selectedUser.value = null;
     await refetch();
   } catch (error) {
     toast.error(apiErrorMessage(error, 'Error al actualizar usuario'));
@@ -199,7 +210,8 @@ async function handleDeleteConfirm() {
   try {
     await usuariosAPI.delete(selectedUser.value.id);
     toast.success('Usuario eliminado correctamente');
-    closeDeleteModal();
+    showDeleteModal.value = false;
+    selectedUser.value = null;
     await refetch();
   } catch (error) {
     toast.error(apiErrorMessage(error, 'Error al eliminar usuario'));
@@ -208,7 +220,9 @@ async function handleDeleteConfirm() {
   }
 }
 
-onMounted(refetch);
+onMounted(() => {
+  if (isAdmin.value) void refetch();
+});
 </script>
 
 <template>
@@ -231,9 +245,9 @@ onMounted(refetch);
 
   <div
     v-else
-    class="space-y-6"
+    class="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8"
   >
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold text-gray-900">
           Gestión de Usuarios
@@ -244,7 +258,7 @@ onMounted(refetch);
       </div>
       <Button
         variant="primary"
-        @click="router.push('/usuarios/registrar')"
+        @click="router.push({ name: 'admin-usuario-new' })"
       >
         <template #icon>
           <UserPlus class="h-4 w-4" />
@@ -261,6 +275,7 @@ onMounted(refetch);
         <input
           v-model="searchTerm"
           type="text"
+          aria-label="Buscar usuarios por nombre, usuario o rol"
           placeholder="Buscar por nombre, usuario o rol..."
           class="block w-full rounded-md border border-gray-300 bg-white py-2 pl-10 pr-3 leading-5 placeholder-gray-500 focus:border-blue-500 focus:placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
         />
@@ -313,20 +328,22 @@ onMounted(refetch);
         <div class="flex items-center space-x-2">
           <button
             type="button"
-            class="rounded p-1.5 text-blue-600 transition-colors hover:bg-blue-50"
+            class="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 font-bold text-blue-700 transition-colors hover:bg-blue-50 focus:outline-none focus:ring-4 focus:ring-blue-100"
             title="Editar usuario"
             @click.stop="handleEditClick(row)"
           >
             <Edit class="h-4 w-4" />
+            Editar
           </button>
           <button
             type="button"
-            class="rounded p-1.5 text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+            class="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 font-bold text-red-700 transition-colors hover:bg-red-50 focus:outline-none focus:ring-4 focus:ring-red-100 disabled:cursor-not-allowed disabled:opacity-40"
             title="Eliminar usuario"
             :disabled="row.id === Number(currentUser?.id)"
             @click.stop="handleDeleteClick(row)"
           >
             <Trash2 class="h-4 w-4" />
+            Eliminar
           </button>
         </div>
       </template>
@@ -372,15 +389,16 @@ onMounted(refetch);
           </label>
           <select
             v-model.number="editFormData.rolId"
+            :disabled="selectedUser?.id === Number(currentUser?.id)"
             class="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
           >
-            <option :value="2">
-              Usuario
-            </option>
-            <option :value="1">
-              Admin
+            <option v-for="role in roles" :key="role.id" :value="role.id">
+              {{ role.nombre === 'ADMIN' ? 'Administrador' : role.nombre === 'USUARIO' ? 'Usuario' : role.nombre }}
             </option>
           </select>
+          <p v-if="selectedUser?.id === Number(currentUser?.id)" class="mt-1 text-xs text-gray-500">
+            Tu cuenta conserva el rol de administrador.
+          </p>
         </div>
 
         <div>
@@ -390,6 +408,8 @@ onMounted(refetch);
           <input
             v-model="editFormData.password"
             type="password"
+            minlength="6"
+            autocomplete="new-password"
             placeholder="Dejar vacío para mantener la actual"
             class="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
           />

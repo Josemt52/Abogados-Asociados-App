@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { watch } from 'vue';
 import { RouterView, useRoute, useRouter } from 'vue-router';
 import { authAPI } from '@/api';
 import BackButton from '@/components/UI/BackButton.vue';
@@ -7,10 +6,7 @@ import { useAuth } from '@/composables/useAuth';
 
 const route = useRoute();
 const router = useRouter();
-const { user, logout, isAuthenticated } = useAuth();
-watch(isAuthenticated, (authenticated) => {
-  if (!authenticated) void router.replace('/login');
-});
+const { user, logout } = useAuth();
 
 const handleLogout = async () => {
   try { await authAPI.logout(); }

@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { toast } from '@/composables/useToast';
+import { useAuth } from '@/composables/useAuth';
 
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '');
 
@@ -12,7 +13,7 @@ const axiosInstance = axios.create({
 });
 
 axiosInstance.interceptors.request.use((config) => {
-    const token = localStorage.getItem('auth_token');
+    const token = useAuth().token.value;
 
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
@@ -29,14 +30,19 @@ axiosInstance.interceptors.response.use(
         const isLoginRequest = error.config?.url?.includes('/auth/login');
 
         if (status === 401 && !isLoginRequest) {
-            localStorage.removeItem('auth_token');
-            localStorage.removeItem('user');
-            window.dispatchEvent(new Event('app:logout'));
-            toast.error('Sesión expirada. Inicia sesión nuevamente.');
+            const { token, logout } = useAuth();
+            // Una respuesta de una sesión anterior no debe cerrar una sesión
+            // que se haya iniciado mientras esa petición estaba en curso.
+            if (token.value && error.config?.headers?.Authorization === `Bearer ${token.value}`) {
+                logout();
+                toast.error('Sesión expirada. Inicia sesión nuevamente.');
+            }
         } else if (status === 403) {
             toast.error(data?.error || 'No tienes permisos para realizar esta acción.');
         } else if (status === 404) {
-            toast.error(data?.error || 'Recurso no encontrado.');
+            toast.error(data?.message || data?.error || 'Recurso no encontrado.');
+        } else if (status === 409) {
+            toast.error(data?.message || data?.error || 'El recurso cambió. Actualiza la vista e inténtalo nuevamente.');
         } else if (status === 422 && data?.errors) {
             const firstError = Object.values(data.errors)[0];
             toast.error(Array.isArray(firstError) ? String(firstError[0]) : 'Error de validación.');
