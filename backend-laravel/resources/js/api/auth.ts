@@ -25,8 +25,10 @@ export const authAPI = {
         await axios.post('/auth/logout');
     },
 
-    async me(): Promise<User> {
-        const response = await axios.get('/auth/me');
+    async me(accessToken: string): Promise<User> {
+        const response = await axios.get('/auth/me', {
+            headers: { Authorization: `Bearer ${accessToken}` },
+        });
         return response.data;
     },
 

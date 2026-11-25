@@ -169,7 +169,7 @@ export const validateSession = (): Promise<boolean> => {
   const promise = (async () => {
     try {
       const { authAPI } = await import('@/api/auth');
-      const authenticatedUser = await authAPI.me();
+      const authenticatedUser = await authAPI.me(accessToken);
       if (token.value !== accessToken) return false;
       login(authenticatedUser, accessToken);
       return Boolean(token.value);

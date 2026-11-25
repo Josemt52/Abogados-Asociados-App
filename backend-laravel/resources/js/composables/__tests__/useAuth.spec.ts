@@ -52,10 +52,12 @@ describe('Sesión JWT', () => {
   });
 
   it('comparte la validación entre navegaciones simultáneas', async () => {
-    auth.useAuth().login(user, jwt());
+    const accessToken = jwt();
+    auth.useAuth().login(user, accessToken);
     mocks.me.mockResolvedValue(user);
     expect(await Promise.all([auth.validateSession(), auth.validateSession()])).toEqual([true, true]);
     expect(mocks.me).toHaveBeenCalledOnce();
+    expect(mocks.me).toHaveBeenCalledWith(accessToken);
   });
 
   it('no restaura una sesión anterior cuando su validación llega tarde', async () => {

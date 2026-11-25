@@ -16,7 +16,7 @@ axiosInstance.interceptors.request.use((config) => {
     const token = useAuth().token.value;
 
     if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
+        config.headers.set('Authorization', `Bearer ${token}`, false);
     }
 
     return config;

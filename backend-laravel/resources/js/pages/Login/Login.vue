@@ -9,7 +9,7 @@ import { useToast } from '@/composables/useToast';
 
 const router = useRouter();
 const route = useRoute();
-const { login } = useAuth();
+const { login, isAuthenticated } = useAuth();
 const toast = useToast();
 const appName = import.meta.env.VITE_APP_NAME || 'Abogados Asociados';
 
@@ -34,12 +34,14 @@ const handleSubmit = async () => {
     });
 
     login(user, token);
-    toast.success('Bienvenido al sistema');
     const requestedRedirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/main';
     const safeRedirect = requestedRedirect.startsWith('/') && !requestedRedirect.startsWith('//')
       ? requestedRedirect
       : '/main';
     await router.replace(safeRedirect);
+    if (isAuthenticated.value && router.currentRoute.value.name !== 'login') {
+      toast.success('Bienvenido al sistema');
+    }
   } catch (error) {
     // El interceptor evita mostrar "sesión expirada" durante un login fallido.
     if (isAxiosError(error) && error.response?.status === 401) {

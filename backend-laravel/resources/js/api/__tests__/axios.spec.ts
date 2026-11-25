@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AxiosError, AxiosHeaders } from 'axios';
+import { AxiosError, AxiosHeaders, type AxiosAdapter } from 'axios';
+import { authAPI } from '@/api/auth';
 import axios from '@/api/axios';
 
 const mocks = vi.hoisted(() => ({ token: { value: 'actual' as string | null }, logout: vi.fn(), error: vi.fn() }));
@@ -13,6 +14,23 @@ beforeEach(() => {
 });
 
 describe('Respuestas de autenticación', () => {
+  it.each([null, 'anterior'])('envía el JWT de la sesión que se valida con el estado actual %s', async (currentToken) => {
+    mocks.token.value = currentToken;
+    const user = { id: 1, nombre: 'Administrador', username: 'admin', rol: { id: 1, nombre: 'ADMIN' } };
+    const adapter: AxiosAdapter = async config => {
+      expect(config.url).toBe('/auth/me');
+      expect(config.headers.get('Authorization')).toBe('Bearer recien-emitido');
+      return { data: user, status: 200, statusText: 'OK', headers: {}, config };
+    };
+    const originalAdapter = axios.defaults.adapter;
+    try {
+      axios.defaults.adapter = adapter;
+      await expect(authAPI.me('recien-emitido')).resolves.toEqual(user);
+    } finally {
+      axios.defaults.adapter = originalAdapter;
+    }
+  });
+
   it('una respuesta 401 antigua no cierra una sesión nueva', async () => {
     await expect(axios.get('/expedientes', { adapter: async config => {
       config.headers = new AxiosHeaders({ Authorization: 'Bearer anterior' });
