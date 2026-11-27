@@ -43,6 +43,25 @@ class AuthenticationTest extends TestCase
             ->assertJsonValidationErrors(['username', 'password']);
     }
 
+    public function test_contact_messages_do_not_consume_the_login_limit(): void
+    {
+        $message = [
+            'nombre' => 'Usuario',
+            'email' => 'usuario@example.com',
+            'mensaje' => 'Mensaje de contacto.',
+        ];
+
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->postJson('/api/contacto', $message)->assertCreated();
+        }
+
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->postJson('/api/auth/login', [])->assertUnprocessable();
+        }
+
+        $this->postJson('/api/auth/login', [])->assertTooManyRequests();
+    }
+
     public function test_regular_users_cannot_access_admin_routes(): void
     {
         $userRole = Role::create(['nombre' => 'USUARIO']);

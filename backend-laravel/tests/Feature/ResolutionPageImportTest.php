@@ -84,6 +84,32 @@ class ResolutionPageImportTest extends TestCase
         $this->assertDatabaseCount('resolucion_imagenes', 0);
     }
 
+    public function test_page_uploads_do_not_consume_the_word_conversion_limit(): void
+    {
+        $this->login();
+        $page = $this->page();
+
+        for ($pageNumber = 1; $pageNumber <= 11; $pageNumber++) {
+            $this->post($this->base.'/imagenes', ['pageNumber' => $pageNumber] + $page)->assertCreated();
+        }
+
+        $this->post($this->base.'/importaciones/convertir', [
+            'file' => UploadedFile::fake()->createWithContent('A.docx', 'x'),
+        ])->assertUnprocessable()->assertJsonValidationErrors('file');
+    }
+
+    public function test_word_conversion_is_throttled_after_ten_requests(): void
+    {
+        $this->login();
+        $payload = ['file' => UploadedFile::fake()->createWithContent('A.docx', 'x')];
+
+        for ($attempt = 1; $attempt <= 10; $attempt++) {
+            $this->post($this->base.'/importaciones/convertir', $payload)->assertUnprocessable();
+        }
+
+        $this->post($this->base.'/importaciones/convertir', $payload)->assertTooManyRequests();
+    }
+
     public function test_word_conversion_uses_full_document_without_modifying_the_draft(): void
     {
         $this->login();

@@ -19,8 +19,8 @@ use Illuminate\Support\Facades\Route;
 */
 
 // Public routes
-Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:5,1'); // 5 intentos por minuto
-Route::post('/contacto', [ContactController::class, 'store'])->middleware('throttle:10,1'); // 10 mensajes por minuto
+Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:5,1,login'); // 5 intentos por minuto
+Route::post('/contacto', [ContactController::class, 'store'])->middleware('throttle:10,1,contacto'); // 10 mensajes por minuto
 
 // Protected routes (require JWT)
 Route::middleware('auth:api')->group(function () {
@@ -32,11 +32,11 @@ Route::middleware('auth:api')->group(function () {
     // Carga masiva de expedientes. El progreso para usuarios no expone
     // motivos, confianza ni errores de revisión.
     Route::post('/cargas-masivas', [CargaMasivaController::class, 'store'])
-        ->middleware('throttle:10,1');
+        ->middleware('throttle:10,1,cargas-masivas');
     Route::post('/cargas-masivas/{carga}/items/{item}/archivo', [CargaMasivaController::class, 'upload'])
-        ->middleware('throttle:120,1');
+        ->middleware('throttle:120,1,cargas-masivas-archivo');
     Route::get('/cargas-masivas/{carga}', [CargaMasivaController::class, 'show'])
-        ->middleware('throttle:120,1');
+        ->middleware('throttle:120,1,cargas-masivas-estado');
 
     // Expedientes endpoints
     Route::apiResource('expedientes', ExpedienteController::class);
@@ -54,9 +54,9 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/expedientes/{id}/resoluciones/{resolucionId}/download', [ResolucionController::class, 'descargar']);
     Route::post('/expedientes/{id}/resoluciones/{resolucionId}/completar', [ResolucionController::class, 'completar']);
     Route::post('/expedientes/{id}/resoluciones/{resolucionId}/importaciones/convertir', [ResolucionImagenController::class, 'convertir'])
-        ->middleware('throttle:10,1');
+        ->middleware('throttle:10,1,resoluciones-convertir');
     Route::post('/expedientes/{id}/resoluciones/{resolucionId}/imagenes', [ResolucionImagenController::class, 'store'])
-        ->middleware('throttle:120,1');
+        ->middleware('throttle:120,1,resoluciones-imagenes');
     Route::get('/expedientes/{id}/resoluciones/{resolucionId}/imagenes/{imagen}', [ResolucionImagenController::class, 'show'])
         ->whereUuid('imagen')->name('resoluciones.imagenes.show');
 
