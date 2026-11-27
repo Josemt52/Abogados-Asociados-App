@@ -71,6 +71,7 @@ const savedSnapshot = ref('');
 const loading = ref(true);
 const saving = ref(false);
 const finalizing = ref(false);
+const importing = ref(false);
 const loadError = ref<string | null>(null);
 let loadRequestId = 0;
 let allowLeave = false;
@@ -197,7 +198,7 @@ const saveDraft = async (showSuccess = true): Promise<boolean> => {
 };
 
 const handleSave = (): void => {
-    if (!isBusy.value) {
+    if (!isBusy.value && !importing.value) {
         void saveDraft();
     }
 };
@@ -210,7 +211,7 @@ const handleKeyDown = (event: KeyboardEvent): void => {
 };
 
 const handleFinalize = async (): Promise<void> => {
-    if (!payload.value || finalizing.value) {
+    if (!payload.value || finalizing.value || importing.value) {
         return;
     }
 
@@ -256,7 +257,7 @@ const handleFinalize = async (): Promise<void> => {
 
 const handleClose = async (): Promise<void> => {
     if (
-        isDirty.value &&
+        (isDirty.value || importing.value) &&
         !window.confirm('Hay cambios sin guardar. ¿Desea cerrar el editor y descartarlos?')
     ) {
         return;
@@ -276,7 +277,7 @@ const handleClose = async (): Promise<void> => {
 };
 
 const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
-    if (!isDirty.value) {
+    if (!isDirty.value && !importing.value) {
         return;
     }
 
@@ -289,7 +290,7 @@ const confirmNavigation = (): boolean => {
         return false;
     }
 
-    if (allowLeave || !isDirty.value) {
+    if (allowLeave || (!isDirty.value && !importing.value)) {
         return true;
     }
 
@@ -345,7 +346,7 @@ onBeforeUnmount(() => {
                         variant="outline"
                         size="lg"
                         :loading="saving"
-                        :disabled="!payload || !isDirty || finalizing"
+                        :disabled="!payload || !isDirty || finalizing || importing"
                         title="Guardar borrador (Ctrl+S o ⌘S)"
                         aria-keyshortcuts="Control+s Meta+s"
                         @click="handleSave"
@@ -357,7 +358,7 @@ onBeforeUnmount(() => {
                         variant="primary"
                         size="lg"
                         :loading="finalizing"
-                        :disabled="!payload || saving"
+                        :disabled="!payload || saving || importing"
                         @click="handleFinalize"
                     >
                         <template #icon><CircleCheck class="h-5 w-5" /></template>
@@ -401,6 +402,8 @@ onBeforeUnmount(() => {
                 <RichTextEditor
                     v-model="content"
                     :disabled="isBusy"
+                    :resolution-scope="{ expedienteId, resolucionId }"
+                    @importing="importing = $event"
                     :aria-label="`Contenido de la resolución ${payload.numero}`"
                 >
                     <template #before-content>

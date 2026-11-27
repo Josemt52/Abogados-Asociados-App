@@ -7,6 +7,8 @@ use App\Models\Resolucion;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+use PhpOffice\PhpWord\Element\Section;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\Settings;
@@ -17,7 +19,7 @@ use Throwable;
 
 class ResolutionRichTextService
 {
-    public const SCHEMA_VERSION = 2;
+    public const SCHEMA_VERSION = 3;
 
     /** @var list<int> */
     public const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24];
@@ -27,6 +29,8 @@ class ResolutionRichTextService
     private const MAX_NODES = 5_000;
 
     private const MAX_TEXT_CHARACTERS = 100_000;
+
+    public function __construct(private readonly ResolutionPageImages $pageImages) {}
 
     /** @return array{type: string, content: array<int, array<string, mixed>>} */
     public function emptyDocument(): array
@@ -63,7 +67,7 @@ class ResolutionRichTextService
 
         $blocks = $document['content'] ?? [];
         if (! is_array($blocks) || ! array_is_list($blocks)) {
-            $this->invalid('El contenido debe ser una lista de párrafos o listas.');
+            $this->invalid('El contenido debe ser una lista de párrafos, listas o páginas importadas.');
         }
         $nodeCount = 1;
         $characterCount = 0;
@@ -85,6 +89,9 @@ class ResolutionRichTextService
             return $this->normalizeParagraph($block, $nodeCount, $characterCount);
         }
         $type = $block['type'] ?? null;
+        if ($type === 'documentPage') {
+            return $this->normalizeDocumentPage($block);
+        }
         if (! in_array($type, ['bulletList', 'orderedList'], true) || $depth >= 8) {
             $this->invalid('El documento contiene un tipo de elemento no compatible o demasiados niveles de lista.');
         }
@@ -131,6 +138,23 @@ class ResolutionRichTextService
             $normalizedItems[] = ['type' => 'listItem', 'content' => $normalizedChildren];
         }
         return ['type' => $type, 'attrs' => $normalizedAttrs, 'content' => $normalizedItems];
+    }
+
+    private function normalizeDocumentPage(array $block): array
+    {
+        $attrs = $block['attrs'] ?? null;
+        if (array_key_exists('content', $block) || ! is_array($attrs)
+            || array_diff(array_keys($attrs), ['assetId', 'src', 'sourceDocument', 'pageNumber', 'width', 'align']) !== []
+            || ! Str::isUuid($attrs['assetId'] ?? null)
+            || ! is_string($attrs['src'] ?? null)
+            || ! is_string($attrs['sourceDocument'] ?? null)
+            || ! is_int($attrs['pageNumber'] ?? null) || $attrs['pageNumber'] < 1
+            || ! is_int($attrs['width'] ?? null) || $attrs['width'] < 1 || $attrs['width'] > 100
+            || ! in_array($attrs['align'] ?? null, ['left', 'center', 'right'], true)) {
+            $this->invalid('Los datos o el tamaño de una página importada no son válidos.');
+        }
+
+        return ['type' => 'documentPage', 'attrs' => $attrs];
     }
 
     private function normalizeParagraph(array $paragraph, int &$nodeCount, int &$characterCount): array
@@ -224,6 +248,9 @@ class ResolutionRichTextService
     /** @param array<string, mixed> $document */
     public function hasMeaningfulContent(array $document): bool
     {
+        if (($document['type'] ?? null) === 'documentPage') {
+            return true;
+        }
         if (($document['type'] ?? null) === 'text' && trim((string) ($document['text'] ?? '')) !== '') {
             return true;
         }
@@ -323,14 +350,14 @@ class ResolutionRichTextService
             ['spaceAfter' => 120]
         );
 
-        $listIndex = 0;
-        $this->appendBlocks($phpWord, $section, $document['content'], $listIndex);
-
-        $directory = storage_path('app/temp/rich-text');
-        File::ensureDirectoryExists($directory, 0755, true);
-        $path = $directory.'/'.Str::uuid().'.docx';
+        $directory = storage_path('app/temp/rich-text/'.Str::uuid());
+        File::ensureDirectoryExists($directory, 0700, true);
+        $path = $directory.'/resolucion.docx';
 
         try {
+            $images = $this->resolvePageImages($document, $resolution, $directory);
+            $listIndex = 0;
+            $this->appendBlocks($phpWord, $section, $document['content'], $listIndex, $images);
             IOFactory::createWriter($phpWord, 'Word2007')->save($path);
             $binary = file_get_contents($path);
 
@@ -348,15 +375,52 @@ class ResolutionRichTextService
                 'content' => 'No se pudo generar el documento Word.',
             ]);
         } finally {
-            if (is_file($path)) {
-                @unlink($path);
-            }
+            File::deleteDirectory($directory);
         }
     }
 
-    private function appendBlocks(PhpWord $word, \PhpOffice\PhpWord\Element\Section $section, array $blocks, int &$listIndex, int $depth = 0): void
+    /** Resolve only metadata owned by this resolution. Never pass an editor URL to PHPWord. */
+    private function resolvePageImages(array $document, Resolucion $resolution, string $directory): array
+    {
+        $ids = array_keys($this->pageImages->referencedIds($document));
+        if ($ids === []) {
+            return [];
+        }
+        try {
+            $records = $this->pageImages->forResolution((int) $resolution->id, $ids);
+        } catch (InvalidArgumentException) {
+            $this->invalid('Una de las páginas importadas no está disponible en esta resolución.');
+        }
+        $images = [];
+        foreach ($records as $id => $image) {
+            $path = $image->localPath();
+            if ($path === null) {
+                $path = $directory.'/'.$id.'.png';
+                $binary = $image->binary();
+                if (file_put_contents($path, $binary) !== strlen($binary)) {
+                    $this->invalid('No se pudo preparar una de las páginas importadas.');
+                }
+            }
+            $images[$id] = [
+                'path' => $path,
+                'src' => $image->url((int) $resolution->expediente_id),
+                'sourceDocument' => $image->source_document,
+                'pageNumber' => $image->page_number,
+                'ratio' => $image->width / $image->height,
+            ];
+        }
+
+        return $images;
+    }
+
+    private function appendBlocks(PhpWord $word, Section $section, array $blocks, int &$listIndex, array $images, int $depth = 0): void
     {
         foreach ($blocks as $block) {
+            if ($block['type'] === 'documentPage') {
+                $attrs = $block['attrs'];
+                $this->appendDocumentPage($section, $attrs, $images[$attrs['assetId']], $depth);
+                continue;
+            }
             if ($block['type'] === 'paragraph') {
                 $this->appendParagraph($section, $block, $depth);
                 continue;
@@ -383,14 +447,33 @@ class ResolutionRichTextService
                     if ($child['type'] === 'paragraph') {
                         $this->appendParagraph($section, $child, $depth + 1, $index === 0 ? $styleName : null);
                     } else {
-                        $this->appendBlocks($word, $section, [$child], $listIndex, $depth + 1);
+                        $this->appendBlocks($word, $section, [$child], $listIndex, $images, $depth + 1);
                     }
                 }
             }
         }
     }
 
-    private function appendParagraph(\PhpOffice\PhpWord\Element\Section $section, array $paragraph, int $depth = 0, ?string $listStyle = null): void
+    private function appendDocumentPage(Section $section, array $attrs, array $image, int $depth): void
+    {
+        foreach (['src', 'sourceDocument', 'pageNumber'] as $field) {
+            if ($attrs[$field] !== $image[$field]) {
+                $this->invalid('La referencia de una página no coincide con el archivo importado.');
+            }
+        }
+        $style = $section->getStyle();
+        $indent = $depth * 360;
+        // Word section dimensions are twips. Inline picture dimensions are points.
+        $bodyWidth = ($style->getPageSizeW() - $style->getMarginLeft() - $style->getMarginRight() - $indent) / 20;
+        $bodyHeight = ($style->getPageSizeH() - $style->getMarginTop() - $style->getMarginBottom()) / 20;
+        $width = min($bodyWidth * $attrs['width'] / 100, ($bodyHeight - 12) * $image['ratio']);
+        $paragraph = $section->addTextRun([
+            'alignment' => $attrs['align'], 'indentation' => ['left' => $indent], 'spaceAfter' => 0,
+        ]);
+        $paragraph->addImage($image['path'], ['unit' => 'pt', 'width' => $width]);
+    }
+
+    private function appendParagraph(Section $section, array $paragraph, int $depth = 0, ?string $listStyle = null): void
     {
         $style = [
             'alignment' => match ($paragraph['attrs']['textAlign'] ?? 'left') {

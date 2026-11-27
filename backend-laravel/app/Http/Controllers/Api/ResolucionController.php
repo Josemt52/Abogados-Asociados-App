@@ -351,7 +351,7 @@ class ResolucionController extends Controller
         $content = $richText->normalize($resolution->contenido_editor);
 
         if (! $richText->hasMeaningfulContent($content)) {
-            return response()->json(['message' => 'Escribe el contenido de la resolución antes de finalizarla.'], 422);
+            return response()->json(['message' => 'Escribe texto o importa una página antes de finalizar la resolución.'], 422);
         }
 
         $fileName = $templates->downloadName(

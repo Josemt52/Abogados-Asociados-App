@@ -13,6 +13,8 @@ use App\Services\ResolutionNumberDetector;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Mockery\MockInterface;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
@@ -434,6 +436,56 @@ class ResolutionWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_imported_pages_survive_reopening_and_finalizing_an_image_only_resolution(): void
+    {
+        $this->authenticate();
+        Storage::fake('local');
+        $expediente = Expediente::create(['numero' => 'EXP-IMAGEN', 'ultima_resolucion' => 0]);
+        $base = '/api/expedientes/'.$expediente->id.'/resoluciones';
+        $id = $this->postJson($base.'/siguiente/editor')->assertOk()->json('resolucion_id');
+        $route = $base.'/'.$id;
+        $file = UploadedFile::fake()->image('pagina.png', 240, 360);
+        $image = $this->post($route.'/imagenes', [
+            'file' => $file, 'pageNumber' => 3, 'sourceDocument' => 'Anexo.pdf', 'importId' => (string) Str::uuid(),
+        ], ['Accept' => 'application/json'])->assertCreated()->json();
+        $page = ['type' => 'documentPage', 'attrs' => [
+            'assetId' => $image['id'], 'src' => $image['url'], 'sourceDocument' => 'Anexo.pdf',
+            'pageNumber' => 3, 'width' => 50, 'align' => 'right',
+        ]];
+        $draft = ['content' => ['type' => 'doc', 'content' => [$page]], 'version' => 0,
+            'header_data' => $this->editorHeaderData($expediente)];
+
+        // A valid asset identifier from a different resolution must never embed its private file.
+        $other = Expediente::create(['numero' => 'EXP-OTRO', 'ultima_resolucion' => 0]);
+        $otherBase = '/api/expedientes/'.$other->id.'/resoluciones';
+        $otherId = $this->postJson($otherBase.'/siguiente/editor')->assertOk()->json('resolucion_id');
+        $this->putJson($otherBase.'/'.$otherId.'/editor', array_merge($draft, [
+            'header_data' => $this->editorHeaderData($other),
+        ]))->assertUnprocessable()->assertJsonValidationErrors('content');
+        $tampered = $draft;
+        $tampered['content']['content'][0]['attrs']['src'] = 'https://example.com/imagen.png';
+        $this->putJson($route.'/editor', $tampered)->assertUnprocessable()->assertJsonValidationErrors('content');
+
+        $this->putJson($route.'/editor', $draft)->assertOk()->assertJsonPath('version', 1);
+        $this->getJson($route.'/editor')->assertOk()->assertJsonPath('content', $draft['content']);
+        $convertedPdf = Pdf::loadHTML('<p>Página incorporada</p>')->output();
+        $this->mock(LibreOfficeService::class, function (MockInterface $mock) use ($file, $convertedPdf): void {
+            $mock->shouldReceive('convertToPdf')->once()->withArgs(function ($binary, $format) use ($file) {
+                $xml = $this->documentXml($binary);
+                $this->assertSame('docx', $format);
+                $this->assertStringContainsString('<w:jc w:val="right"', $xml);
+                // Half the usable A4 width (11906 - 2 × 720 twips) in points.
+                $this->assertStringContainsString('width:261.65pt', $xml);
+                $this->assertStringContainsString('height:392.475pt', $xml);
+                $this->assertSame($file->get(), $this->documentXml($binary, 'word/media/section_image1.png'));
+
+                return true;
+            })->andReturn($convertedPdf);
+        });
+        $this->postJson($route.'/finalizar-editor', ['version' => 1])->assertOk()
+            ->assertJsonPath('resolucion.estado', Resolucion::ESTADO_COMPLETADA);
+    }
+
     public function test_lightweight_editor_keeps_the_saved_draft_when_final_conversion_fails(): void
     {
         $this->authenticate();
@@ -609,7 +661,7 @@ class ResolutionWorkflowTest extends TestCase
         return $binary === false ? '' : $binary;
     }
 
-    private function documentXml(string $document): string
+    private function documentXml(string $document, string $entry = 'word/document.xml'): string
     {
         $path = tempnam(sys_get_temp_dir(), 'resolution_xml_');
         file_put_contents($path, $document);
@@ -620,7 +672,7 @@ class ResolutionWorkflowTest extends TestCase
                 return '';
             }
 
-            return (string) $archive->getFromName('word/document.xml');
+            return (string) $archive->getFromName($entry);
         } finally {
             $archive->close();
             @unlink($path);

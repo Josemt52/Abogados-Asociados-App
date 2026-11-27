@@ -25,6 +25,7 @@ axiosInstance.interceptors.request.use((config) => {
 axiosInstance.interceptors.response.use(
     (response) => response,
     (error) => {
+        if (axios.isCancel(error)) return Promise.reject(error);
         const status = error.response?.status;
         const data = error.response?.data;
         const isLoginRequest = error.config?.url?.includes('/auth/login');

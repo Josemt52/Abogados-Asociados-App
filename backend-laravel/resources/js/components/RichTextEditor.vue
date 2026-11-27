@@ -6,6 +6,9 @@ import { FontSize, TextStyle } from '@tiptap/extension-text-style';
 import StarterKit from '@tiptap/starter-kit';
 import { EditorContent, useEditor } from '@tiptap/vue-3';
 import { Selection } from '@tiptap/pm/state';
+import { DocumentPage } from './editor/documentPage';
+import DocumentImportTool from './editor/DocumentImportTool.vue';
+import type { ResolutionScope } from '@/api/resolutionImports';
 import {
     Bold,
     Italic,
@@ -30,6 +33,7 @@ const props = withDefaults(
         modelValue: JSONContent;
         disabled?: boolean;
         ariaLabel?: string;
+        resolutionScope?: ResolutionScope;
     }>(),
     {
         disabled: false,
@@ -40,6 +44,7 @@ const props = withDefaults(
 const emit = defineEmits<{
     'update:modelValue': [content: JSONContent];
     change: [content: JSONContent];
+    importing: [active: boolean];
 }>();
 
 const fontSizes = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24];
@@ -118,6 +123,7 @@ const editor = useEditor({
         }),
         TextStyle,
         ListMarker,
+        DocumentPage.configure({ scope: props.resolutionScope }),
         FontSize,
         TextAlign.configure({
             types: ['paragraph'],
@@ -403,6 +409,8 @@ watch(
                 <TextAlignJustify class="h-5 w-5" aria-hidden="true" />
             </button>
             <div class="flex w-full flex-wrap gap-2 border-t border-gray-200 pt-3" role="group" aria-label="Listas y sangría">
+                <DocumentImportTool v-if="editor && resolutionScope" :editor="editor" :scope="resolutionScope"
+                    :disabled="isUnavailable" @importing="emit('importing', $event)" />
                 <button
                     type="button"
                     :class="controlClasses(activeOrderedList)"

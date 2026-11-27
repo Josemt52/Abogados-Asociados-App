@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AxiosError, AxiosHeaders, type AxiosAdapter } from 'axios';
+import { AxiosError, AxiosHeaders, CanceledError, type AxiosAdapter } from 'axios';
 import { authAPI } from '@/api/auth';
 import axios from '@/api/axios';
 
@@ -14,6 +14,12 @@ beforeEach(() => {
 });
 
 describe('Respuestas de autenticación', () => {
+  it('permite cancelar una petición activa sin mostrar un error de conexión', async () => {
+    await expect(axios.get('/expedientes', { adapter: async config => {
+      throw new CanceledError('cancelled', config, {});
+    } })).rejects.toMatchObject({ code: 'ERR_CANCELED' });
+    expect(mocks.error).not.toHaveBeenCalled();
+  });
   it.each([null, 'anterior'])('envía el JWT de la sesión que se valida con el estado actual %s', async (currentToken) => {
     mocks.token.value = currentToken;
     const user = { id: 1, nombre: 'Administrador', username: 'admin', rol: { id: 1, nombre: 'ADMIN' } };

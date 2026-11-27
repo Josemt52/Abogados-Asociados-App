@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\DocumentoController;
 use App\Http\Controllers\Api\EstadisticasController;
 use App\Http\Controllers\Api\ExpedienteController;
 use App\Http\Controllers\Api\ResolucionController;
+use App\Http\Controllers\Api\ResolucionImagenController;
 use App\Http\Controllers\Api\UsuarioController;
 use Illuminate\Support\Facades\Route;
 
@@ -52,6 +53,12 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/expedientes/{id}/resoluciones/{resolucionId}/finalizar-editor', [ResolucionController::class, 'finalizarEditor']);
     Route::get('/expedientes/{id}/resoluciones/{resolucionId}/download', [ResolucionController::class, 'descargar']);
     Route::post('/expedientes/{id}/resoluciones/{resolucionId}/completar', [ResolucionController::class, 'completar']);
+    Route::post('/expedientes/{id}/resoluciones/{resolucionId}/importaciones/convertir', [ResolucionImagenController::class, 'convertir'])
+        ->middleware('throttle:10,1');
+    Route::post('/expedientes/{id}/resoluciones/{resolucionId}/imagenes', [ResolucionImagenController::class, 'store'])
+        ->middleware('throttle:120,1');
+    Route::get('/expedientes/{id}/resoluciones/{resolucionId}/imagenes/{imagen}', [ResolucionImagenController::class, 'show'])
+        ->whereUuid('imagen')->name('resoluciones.imagenes.show');
 
     // Documentos endpoints
     Route::get('/expedientes/{id}/word', [DocumentoController::class, 'generateWord']);

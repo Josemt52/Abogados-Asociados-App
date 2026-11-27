@@ -22,7 +22,10 @@ const wrappers: ReturnType<typeof mount>[] = [];
 const setup = (mode: 'view' | 'print' = 'print') => {
     const wrapper = mount(ExpedienteDocument, {
         props: { expediente, mode },
-        global: { stubs: { Modal: { template: '<div><slot /></div>' } } },
+        global: { stubs: {
+            Modal: { template: '<div><slot /></div>' },
+            PrintWorkspace: { props: ['file', 'filename'], template: '<section data-print-workspace>{{ filename }}</section>' },
+        } },
     });
     wrappers.push(wrapper);
     return wrapper;
@@ -40,8 +43,8 @@ afterEach(() => {
 });
 
 describe('Copia de impresión del expediente', () => {
-    it.each(['view', 'print'] as const)('usa el PDF preparado con cabecera incluso si el original ya es PDF (%s)', async mode => {
-        const wrapper = setup(mode);
+    it('usa el PDF preparado con cabecera en el visor y permite abrir la preparación de impresión', async () => {
+        const wrapper = setup('view');
         await flushPromises();
 
         expect(mocks.generatePdf).toHaveBeenCalledExactlyOnceWith(7);
@@ -53,12 +56,23 @@ describe('Copia de impresión del expediente', () => {
         expect(print.attributes('disabled')).toBeDefined();
         await wrapper.get('iframe').trigger('load');
         expect(print.attributes('disabled')).toBeUndefined();
+        await print.trigger('click');
+        expect(wrapper.find('iframe').exists()).toBe(false);
+        expect(wrapper.get('[data-print-workspace]').text()).toBe('original.pdf');
+    });
+
+    it('abre directamente la preparación propia desde Imprimir expediente', async () => {
+        const wrapper = setup('print');
+        await flushPromises();
+        expect(mocks.generatePdf).toHaveBeenCalledExactlyOnceWith(7);
+        expect(wrapper.find('iframe').exists()).toBe(false);
+        expect(wrapper.get('[data-print-workspace]').text()).toBe('original.pdf');
     });
 
     it('permite recuperar el original si falla la preparación, sin ofrecer imprimirlo como copia con cabecera', async () => {
         mocks.generatePdf.mockRejectedValue(new Error('No se pudo preparar la cabecera'));
         mocks.downloadFile.mockResolvedValue(new Blob(['original']));
-        const wrapper = setup();
+        const wrapper = setup('view');
         await flushPromises();
 
         expect(wrapper.get('[role="alert"]').text()).toContain('No se pudo preparar la cabecera');
@@ -68,7 +82,7 @@ describe('Copia de impresión del expediente', () => {
     });
 
     it('libera la copia de impresión al cerrar el visor', async () => {
-        const wrapper = setup();
+        const wrapper = setup('view');
         await flushPromises();
         wrapper.unmount();
         wrappers.pop();
