@@ -19,11 +19,14 @@ const expediente: Expediente = {
     created_at: '', updated_at: '',
 };
 const wrappers: ReturnType<typeof mount>[] = [];
-const setup = (mode: 'view' | 'print' = 'print') => {
+const setup = (
+    mode: 'view' | 'print' = 'print',
+    overrides: Pick<InstanceType<typeof ExpedienteDocument>['$props'], 'source' | 'title' | 'filename'> = {},
+) => {
     const wrapper = mount(ExpedienteDocument, {
-        props: { expediente, mode },
+        props: { expediente, mode, ...overrides },
         global: { stubs: {
-            Modal: { template: '<div><slot /></div>' },
+            Modal: { props: ['title'], template: '<div role="dialog" :aria-label="title"><slot /></div>' },
             PrintWorkspace: { props: ['file', 'filename'], template: '<section data-print-workspace>{{ filename }}</section>' },
         } },
     });
@@ -67,6 +70,38 @@ describe('Copia de impresión del expediente', () => {
         expect(mocks.generatePdf).toHaveBeenCalledExactlyOnceWith(7);
         expect(wrapper.find('iframe').exists()).toBe(false);
         expect(wrapper.get('[data-print-workspace]').text()).toBe('original.pdf');
+    });
+
+    it('usa la fuente, el título y el nombre proporcionados para ver e imprimir una resolución', async () => {
+        const pdf = new Blob(['PDF de la resolución'], { type: 'application/pdf' });
+        const source = vi.fn().mockResolvedValue(pdf);
+        const title = 'Estado actual · Resolución N.º 4';
+        const wrapper = setup('view', { source, title, filename: 'resolucion_4.pdf' });
+        await flushPromises();
+
+        expect(source).toHaveBeenCalledOnce();
+        expect(mocks.generatePdf).not.toHaveBeenCalled();
+        expect(mocks.validPdf).toHaveBeenCalledWith(pdf);
+        expect(wrapper.get('[role="dialog"]').attributes('aria-label')).toBe(title);
+        expect(wrapper.get('iframe').attributes('title')).toBe(title);
+        expect(wrapper.get('a[download]').attributes('download')).toBe('resolucion_4.pdf');
+        expect(wrapper.text()).toContain('La copia de impresión incluye la cabecera del estudio en cada página.');
+
+        await wrapper.get('iframe').trigger('load');
+        await wrapper.get('button').trigger('click');
+        expect(wrapper.get('[data-print-workspace]').text()).toBe('resolucion_4.pdf');
+    });
+
+    it('muestra el mensaje JSON de una fuente que devuelve un error en formato Blob', async () => {
+        const message = 'El expediente aún no tiene resoluciones completadas.';
+        const data = new Blob([JSON.stringify({ message })], { type: 'application/json' });
+        const source = vi.fn().mockRejectedValue({ isAxiosError: true, response: { status: 404, data } });
+        const wrapper = setup('view', { source });
+        await flushPromises();
+
+        expect(wrapper.get('[role="alert"]').text()).toBe(message);
+        expect(mocks.downloadFile).not.toHaveBeenCalled();
+        expect(wrapper.find('a[download]').exists()).toBe(false);
     });
 
     it('permite recuperar el original si falla la preparación, sin ofrecer imprimirlo como copia con cabecera', async () => {

@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { expedientesAPI, type Expediente } from '@/api';
 import Modal from '@/components/UI/Modal.vue';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { isValidPdfBlob, pdfFilename } from '@/utils/pdf';
 
-const props = withDefaults(defineProps<{ expediente: Expediente; mode?: 'view' | 'print' }>(), { mode: 'view' });
+const props = withDefaults(defineProps<{
+  expediente: Expediente;
+  mode?: 'view' | 'print';
+  source?: () => Promise<Blob>;
+  title?: string;
+  filename?: string;
+}>(), { mode: 'view' });
 const PrintWorkspace = defineAsyncComponent(() => import('./print/PrintWorkspace.vue'));
 const emit = defineEmits<{ close: [] }>();
 const busy = ref(true);
@@ -15,6 +21,7 @@ const originalUrl = ref('');
 const file = shallowRef<Blob>();
 const preparingPrint = ref(props.mode === 'print');
 const ready = ref(false);
+const filename = computed(() => props.filename ?? pdfFilename(props.expediente.nombre_archivo, `expediente_${props.expediente.numero}`));
 let disposed = false;
 
 const load = async () => {
@@ -27,7 +34,7 @@ const load = async () => {
   busy.value = true;
   error.value = '';
   try {
-    const pdf = await expedientesAPI.generatePdf(props.expediente.id);
+    const pdf = await (props.source ? props.source() : expedientesAPI.generatePdf(props.expediente.id));
     if (disposed) return;
     if (!(await isValidPdfBlob(pdf))) throw new Error('El documento no se pudo preparar para imprimir.');
     if (disposed) return;
@@ -36,7 +43,7 @@ const load = async () => {
   } catch (cause) {
     const message = await getApiErrorMessage(cause, 'No se pudo preparar el documento. Intente nuevamente.');
     if (!disposed) error.value = message;
-    if (!disposed && props.expediente.archivo) {
+    if (!disposed && !props.source && props.expediente.archivo) {
       try {
         const original = await expedientesAPI.downloadFile(props.expediente.id);
         if (!disposed) originalUrl.value = URL.createObjectURL(original);
@@ -54,18 +61,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Modal open :title="`${preparingPrint ? 'Imprimir' : 'Ver'} expediente ${expediente.numero}`" size="full" @close="emit('close')">
+  <Modal open :title="title ?? `${preparingPrint ? 'Imprimir' : 'Ver'} expediente ${expediente.numero}`" size="full" @close="emit('close')">
     <div class="simple-dialog">
       <p v-if="busy" role="status">Preparando documento…</p>
-      <PrintWorkspace v-else-if="preparingPrint && file" :file="file" :filename="pdfFilename(expediente.nombre_archivo, `expediente_${expediente.numero}`)" />
+      <PrintWorkspace v-else-if="preparingPrint && file" :file="file" :filename="filename" />
       <template v-else-if="pdfUrl">
         <div class="document-toolbar">
           <button type="button" class="task-button task-button-primary" :disabled="!ready" @click="preparingPrint = true">Preparar impresión</button>
           <a :href="pdfUrl" target="_blank" rel="noopener" class="plain-button">Abrir PDF</a>
-          <a :href="pdfUrl" :download="pdfFilename(expediente.nombre_archivo, `expediente_${expediente.numero}`)" class="plain-button">Descargar PDF</a>
+          <a :href="pdfUrl" :download="filename" class="plain-button">Descargar PDF</a>
         </div>
         <p>La copia de impresión incluye la cabecera del estudio en cada página.</p>
-        <iframe :src="pdfUrl" title="Documento del expediente" class="document-frame" @load="ready = true" />
+        <iframe :src="pdfUrl" :title="title ?? 'Documento del expediente'" class="document-frame" @load="ready = true" />
       </template>
       <div v-else>
         <p role="alert" class="plain-notice">{{ error }}</p>

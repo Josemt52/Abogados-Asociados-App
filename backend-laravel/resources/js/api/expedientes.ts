@@ -246,6 +246,21 @@ export const expedientesAPI = {
         return response.data;
     },
 
+    async getUltimaResolucionPdf(expedienteId: number): Promise<Blob> {
+        const response = await axios.get(`/expedientes/${expedienteId}/resoluciones/ultima/pdf`, {
+            responseType: 'blob',
+        });
+        return response.data;
+    },
+
+    async getResolucionPdf(expedienteId: number, resolucionId: number): Promise<Blob> {
+        const response = await axios.get(
+            `/expedientes/${expedienteId}/resoluciones/${resolucionId}/pdf`,
+            { responseType: 'blob' },
+        );
+        return response.data;
+    },
+
     async getResoluciones(id: number): Promise<ResolucionesSnapshot> {
         const response = await axios.get(`/expedientes/${id}/resoluciones`);
         const data: unknown = response.data;

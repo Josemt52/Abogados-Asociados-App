@@ -153,6 +153,29 @@ describe('ResolutionEdit', () => {
         wrapper.unmount();
     });
 
+    it('solicita actualizar el estado al volver al expediente después de incorporar la resolución', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+        mocks.finalizeEditor.mockResolvedValue({});
+        const wrapper = mount(ResolutionEdit, {
+            global: { stubs: { RichTextEditor: RichTextEditorStub } },
+        });
+        await flushPromises();
+
+        const finalize = wrapper.findAll('button').find((button) => button.text() === 'Terminar e incorporar');
+        expect(finalize).toBeDefined();
+        await finalize?.trigger('click');
+        await flushPromises();
+
+        expect(mocks.finalizeEditor).toHaveBeenCalledExactlyOnceWith(10, 20, 0);
+        expect(mocks.push).toHaveBeenCalledExactlyOnceWith({
+            name: 'expediente-detail',
+            params: { id: 10 },
+            query: { actualizarEstado: '1', resolucion: '4' },
+        });
+        confirm.mockRestore();
+        wrapper.unmount();
+    });
+
     it('guarda con Ctrl+S sin abrir el diálogo de guardar página del navegador', async () => {
         const wrapper = mount(ResolutionEdit, {
             global: { stubs: { RichTextEditor: RichTextEditorStub } },

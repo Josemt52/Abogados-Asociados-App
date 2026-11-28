@@ -8,7 +8,10 @@ import Main from '@/pages/Main/Main.vue';
 const mocks = vi.hoisted(() => ({ getAll: vi.fn(), remove: vi.fn() }));
 vi.mock('@/api', () => ({ expedientesAPI: { getAll: mocks.getAll, delete: mocks.remove } }));
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isAdmin: false }) }));
-const record = { id: 7, numero: '001-2026', materia: 'Civil', demandante: 'Persona A', demandado: 'Persona B' };
+const record = {
+  id: 7, numero: '001-2026', materia: 'Civil', demandante: 'Persona A', demandado: 'Persona B',
+  estado: 'Se admitió la demanda.\nSe notificó a las partes.\nSe programó la audiencia.\nPendiente de confirmación.',
+};
 const wrappers: ReturnType<typeof mount>[] = [];
 const setup = async (action = 'ver', main = false) => {
   const router = createRouter({
@@ -57,6 +60,27 @@ describe('Flujo sencillo de expedientes', () => {
     expect(wrapper.get('.record-actions').text()).toContain('Ver expediente 001-2026');
     expect(wrapper.get('.record-actions').findAll('button, a')).toHaveLength(4);
     expect(mocks.remove).not.toHaveBeenCalled();
+  });
+  it('muestra las partes y el estado con el texto completo disponible en el título', async () => {
+    const { wrapper } = await setup();
+    await flushPromises();
+
+    expect(wrapper.findAll('thead th').map(header => header.text())).toEqual([
+      'Número de expediente', 'Materia', 'Demandante', 'Demandado', 'Estado', 'Acción',
+    ]);
+    expect(wrapper.findAll('tbody td').slice(0, 4).map(cell => cell.text())).toEqual([
+      'Civil', 'Persona A', 'Persona B', record.estado,
+    ]);
+    expect(wrapper.get('.overflow-x-auto .line-clamp-3').attributes('title')).toBe(record.estado);
+  });
+  it('muestra textos de reemplazo para las partes y el estado vacíos', async () => {
+    mocks.getAll.mockResolvedValue([{ ...record, demandante: null, demandado: '', estado: '  ' }]);
+    const { wrapper } = await setup();
+    await flushPromises();
+
+    expect(wrapper.findAll('tbody td').slice(1, 4).map(cell => cell.text())).toEqual([
+      'Sin demandante registrado', 'Sin demandado registrado', 'Sin estado registrado',
+    ]);
   });
   it('no selecciona coincidencias parciales', async () => {
     const { wrapper } = await setup('eliminar');

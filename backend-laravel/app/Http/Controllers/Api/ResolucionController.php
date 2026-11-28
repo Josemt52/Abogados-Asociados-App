@@ -3,15 +3,18 @@
 namespace App\Http\Controllers\Api;
 
 use App\Exceptions\DocumentConversionException;
+use App\Exceptions\UnsupportedDocumentFormatException;
 use App\Http\Controllers\Controller;
 use App\Models\Expediente;
 use App\Models\Resolucion;
 use App\Services\ResolutionCompletionService;
+use App\Services\ResolutionPdfService;
 use App\Services\ResolutionRichTextService;
 use App\Services\ResolutionTemplateService;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 class ResolucionController extends Controller
@@ -124,6 +127,66 @@ class ResolucionController extends Controller
                 'X-Content-Type-Options' => 'nosniff',
             ]
         );
+    }
+
+    public function ultimoPdf(string $id, ResolutionPdfService $pdfService)
+    {
+        $expediente = Expediente::findOrFail($id);
+        $resolution = $expediente->resoluciones()
+            ->where('estado', Resolucion::ESTADO_COMPLETADA)
+            ->where('es_documento_base', false)
+            ->orderByDesc('numero')
+            ->first();
+
+        if ($resolution === null) {
+            return response()->json(['message' => 'El expediente aún no tiene resoluciones completadas.'], 404);
+        }
+
+        return $this->resolutionPdfResponse($resolution, $pdfService);
+    }
+
+    public function pdf(string $id, string $resolucionId, ResolutionPdfService $pdfService)
+    {
+        $expediente = Expediente::findOrFail($id);
+        $resolution = $expediente->resoluciones()->find($resolucionId);
+
+        if ($resolution === null) {
+            return response()->json(['message' => 'No se encontró la resolución en este expediente.'], 404);
+        }
+
+        if (! in_array($resolution->estado, [Resolucion::ESTADO_COMPLETADA, Resolucion::ESTADO_BASE], true)) {
+            return response()->json(['message' => 'El documento estará disponible cuando la resolución se complete.'], 404);
+        }
+
+        return $this->resolutionPdfResponse($resolution, $pdfService);
+    }
+
+    private function resolutionPdfResponse(Resolucion $resolution, ResolutionPdfService $pdfService)
+    {
+        if ($resolution->pdf_data === null && (! $resolution->documento_data || ! $resolution->nombre_archivo)) {
+            return response()->json(['message' => 'Esta resolución todavía no tiene un documento asociado.'], 404);
+        }
+
+        try {
+            $pdf = $pdfService->printCopy($resolution);
+        } catch (UnsupportedDocumentFormatException|DocumentConversionException $exception) {
+            Log::warning('No se pudo preparar el PDF de la resolución', [
+                'expediente_id' => $resolution->expediente_id,
+                'resolucion_id' => $resolution->id,
+                'error' => $exception->getMessage(),
+                'previous_error' => $exception->getPrevious()?->getMessage(),
+            ]);
+
+            return response()->json(['message' => $exception->getMessage()], 422);
+        }
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="resolucion_'.$resolution->numero.'.pdf"',
+            'Content-Length' => (string) strlen($pdf),
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function siguiente(

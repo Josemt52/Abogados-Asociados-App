@@ -10,7 +10,7 @@ import Modal from '@/components/UI/Modal.vue';
 import { useToast } from '@/composables/useToast';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { downloadBlob } from '@/utils/fileDownload';
-import { isValidPdfBlob } from '@/utils/pdf';
+import { isValidPdfBlob, pdfFilename } from '@/utils/pdf';
 import ExpedienteDocument from '@/components/ExpedienteDocument.vue';
 import DeleteExpedienteModal from '@/components/DeleteExpedienteModal.vue';
 
@@ -21,11 +21,17 @@ const toast = useToast();
 const showEditModal = ref(false);
 const showUploadModal = ref(false);
 const showDeleteConfirm = ref(false);
-const documentMode = ref<'view' | 'print' | null>(null);
+const documentModal = ref<{
+    mode: 'view' | 'print';
+    source?: () => Promise<Blob>;
+    title?: string;
+    filename?: string;
+} | null>(null);
 const showUpdateStatusModal = ref(false);
 const showInitialResolutionModal = ref(false);
 const showCompleteResolutionModal = ref(false);
 const statusText = ref('');
+const incorporatedResolutionNumber = ref<number | null>(null);
 const statusLoading = ref(false);
 const initialResolutionNumber = ref(0);
 const initialResolutionLoading = ref(false);
@@ -57,12 +63,21 @@ const sortedResoluciones = computed(() =>
 const pendingResolution = computed(
     () => sortedResoluciones.value.find((resolucion) => resolucion.estado === 'pendiente') ?? null,
 );
+const latestCompletedResolution = computed(() => sortedResoluciones.value.find(
+    (resolucion) => resolucion.estado === 'completada' && !resolucion.es_documento_base,
+));
 const resolutionHistoryReady = computed(
     () =>
         expediente.value !== null &&
         !resolucionesLoading.value &&
         resolucionesError.value === null,
 );
+const currentStatusUnavailable = computed(() => {
+    if (resolucionesLoading.value) return 'Cargando el historial de resoluciones.';
+    if (resolucionesError.value) return 'El historial de resoluciones no está disponible.';
+    if (!latestCompletedResolution.value) return 'El expediente aún no tiene resoluciones completadas.';
+    return undefined;
+});
 const nextResolutionNumber = computed(() => (expediente.value?.ultima_resolucion ?? 0) + 1);
 const lastResolutionLabel = computed(() => {
     if (!resolutionHistoryReady.value) {
@@ -89,7 +104,7 @@ const formattedUpdatedAt = computed(() => {
 const isActiveRefetch = (requestId: number, requestedRawId: string): boolean =>
     requestId === refetchRequestId && rawId.value === requestedRawId;
 
-const refetch = async (): Promise<void> => {
+const refetch = async (fallbackExpediente?: Expediente): Promise<void> => {
     const requestedRawId = rawId.value;
     const requestId = ++refetchRequestId;
 
@@ -119,7 +134,18 @@ const refetch = async (): Promise<void> => {
 
     try {
         const [expedienteResult, resolucionesResult] = await Promise.allSettled([
-            expedientesAPI.getById(requestedExpedienteId),
+            expedientesAPI.getById(requestedExpedienteId)
+                .catch((error) => {
+                    if (fallbackExpediente) return fallbackExpediente;
+                    throw error;
+                })
+                .then((record) => {
+                    if (isActiveRefetch(requestId, requestedRawId)) {
+                        expediente.value = record;
+                        expedienteLoading.value = false;
+                    }
+                    return record;
+                }),
             expedientesAPI.getResoluciones(requestedExpedienteId),
         ]);
 
@@ -135,7 +161,6 @@ const refetch = async (): Promise<void> => {
         }
 
         if (resolucionesResult.status === 'rejected') {
-            expediente.value = expedienteResult.value;
             resoluciones.value = [];
             const message = await getApiErrorMessage(
                 resolucionesResult.reason,
@@ -183,8 +208,7 @@ const handleFileUpload = async (
         await refetch();
 
         if (expediente.value?.ultima_resolucion != null) {
-            statusText.value = expediente.value?.estado || '';
-            showUpdateStatusModal.value = true;
+            openStatusModal();
         }
     } catch (error) {
         toast.error('Error al subir el archivo');
@@ -343,7 +367,11 @@ const handleCompleteResolution = async (
         return;
     }
 
-    if (completionResolutionId.value == null) {
+    const resolutionId = completionResolutionId.value;
+    const completedNumber = completionResolutionNumber.value;
+    const id = expedienteId.value;
+
+    if (resolutionId == null || completedNumber == null) {
         toast.error('No se pudo identificar la resolución pendiente.');
         return;
     }
@@ -351,17 +379,19 @@ const handleCompleteResolution = async (
     try {
         completingResolution.value = true;
         await expedientesAPI.completarResolucion(
-            expedienteId.value,
-            completionResolutionId.value,
+            id,
+            resolutionId,
             file,
             onProgress,
         );
-        const completedNumber = completionResolutionNumber.value;
+        toast.success(`Resolución ${completedNumber} incorporada al expediente.`);
+        if (expedienteId.value !== id) return;
+
         showCompleteResolutionModal.value = false;
         completionResolutionId.value = null;
         completionResolutionNumber.value = null;
-        toast.success(`Resolución ${completedNumber} incorporada al expediente.`);
-        await refetch();
+        await refetch(expediente.value ?? undefined);
+        if (expedienteId.value === id && expediente.value) openStatusModal(completedNumber);
     } catch (error) {
         console.error('Error completing resolution', error);
         toast.error(
@@ -393,10 +423,39 @@ const handleDownloadResolution = async (resolucion: Resolucion): Promise<void> =
     }
 };
 
+const openLatestResolution = (): void => {
+    const resolution = latestCompletedResolution.value;
+    if (!resolution || !resolutionHistoryReady.value) return;
+
+    const id = expedienteId.value;
+    documentModal.value = {
+        mode: 'view',
+        source: () => expedientesAPI.getUltimaResolucionPdf(id),
+        title: `Estado actual · Resolución N.º ${resolution.numero}`,
+        filename: `resolucion_${resolution.numero}.pdf`,
+    };
+};
+
+const printResolution = (resolucion: Resolucion): void => {
+    const id = expedienteId.value;
+    const isBase = resolucion.estado === 'base';
+    documentModal.value = {
+        mode: 'print',
+        source: () => expedientesAPI.getResolucionPdf(id, resolucion.id),
+        title: isBase ? 'Imprimir documento base' : `Imprimir resolución N.º ${resolucion.numero}`,
+        filename: isBase ? pdfFilename(resolucion.nombre_archivo, 'documento_base') : `resolucion_${resolucion.numero}.pdf`,
+    };
+};
 
 const handleEditSuccess = (): void => {
     showEditModal.value = false;
     void refetch();
+};
+
+const openStatusModal = (resolutionNumber: number | null = null): void => {
+    statusText.value = expediente.value?.estado ?? '';
+    incorporatedResolutionNumber.value = resolutionNumber;
+    showUpdateStatusModal.value = true;
 };
 
 const handleUpdateStatus = async (): Promise<void> => {
@@ -418,55 +477,61 @@ const closeInitialResolutionModal = (): void => {
     showInitialResolutionModal.value = false;
 };
 
-const loadRouteAndMaybeOpenEditor = async (
-    requestedRawId: string,
-    shouldOpenEditor: boolean,
-): Promise<void> => {
+const loadRoute = async (requestedRawId: string): Promise<void> => {
     const requestId = ++routeLoadRequestId;
     await refetch();
 
-    if (
-        !shouldOpenEditor ||
-        requestId !== routeLoadRequestId ||
-        rawId.value !== requestedRawId ||
-        route.query.editor !== 'true'
-    ) {
+    if (requestId !== routeLoadRequestId || rawId.value !== requestedRawId) {
         return;
     }
 
     const query = { ...route.query };
-    delete query.editor;
+    const shouldOpenEditor = query.editor === 'true';
+    const shouldUpdateStatus = expediente.value !== null && query.actualizarEstado === '1';
+
+    if (!shouldOpenEditor && !shouldUpdateStatus) return;
+
+    if (shouldOpenEditor) delete query.editor;
+    if (shouldUpdateStatus) {
+        const numero = typeof query.resolucion === 'string' ? Number(query.resolucion) : NaN;
+        openStatusModal(Number.isSafeInteger(numero) && numero > 0 ? numero : null);
+        delete query.actualizarEstado;
+        delete query.resolucion;
+    }
     await router.replace({ query });
 
-    if (requestId === routeLoadRequestId && rawId.value === requestedRawId) {
+    if (shouldOpenEditor && requestId === routeLoadRequestId && rawId.value === requestedRawId) {
         await handleOpenResolutionEditor();
     }
 };
 
 watch(
-    rawId,
-    (id) => {
+    [rawId, () => route.query.editor, () => route.query.actualizarEstado],
+    ([id, editor, actualizarEstado], [previousId, previousEditor, previousActualizarEstado]) => {
         if (!id) {
             refetchRequestId += 1;
             void router.push('/expedientes');
             return;
         }
 
-        openEditorAfterInitialConfirmation.value = false;
-        showInitialResolutionModal.value = false;
-        showCompleteResolutionModal.value = false;
-        void loadRouteAndMaybeOpenEditor(id, route.query.editor === 'true');
-    },
-    { immediate: true },
-);
+        if (id !== previousId) {
+            openEditorAfterInitialConfirmation.value = false;
+            showInitialResolutionModal.value = false;
+            showCompleteResolutionModal.value = false;
+            showUpdateStatusModal.value = false;
+            documentModal.value = null;
+            resoluciones.value = [];
+        }
 
-watch(
-    () => route.query.editor,
-    (editor, previousEditor) => {
-        if (editor === 'true' && previousEditor !== 'true' && rawId.value) {
-            void loadRouteAndMaybeOpenEditor(rawId.value, true);
+        if (
+            id !== previousId ||
+            (editor === 'true' && previousEditor !== 'true') ||
+            (actualizarEstado === '1' && previousActualizarEstado !== '1')
+        ) {
+            void loadRoute(id);
         }
     },
+    { immediate: true },
 );
 </script>
 
@@ -483,19 +548,23 @@ watch(
     <p v-if="expediente.materia">{{ expediente.materia }}</p>
 
     <div class="record-actions">
-      <button type="button" class="task-button" @click="documentMode = 'view'">Ver documento del expediente</button>
+      <button type="button" class="task-button" @click="documentModal = { mode: 'view' }">Ver documento del expediente</button>
+      <button
+        type="button" class="task-button" :disabled="!!currentStatusUnavailable"
+        :title="currentStatusUnavailable" @click="openLatestResolution"
+      >Ver estado actual</button>
       <button
         type="button" class="task-button"
         :disabled="!resolutionHistoryReady || openingResolutionEditor || generatingResolution"
         @click="handleOpenResolutionEditor"
       >{{ openingResolutionEditor ? 'Abriendo editor…' : 'Actualizar expediente' }}</button>
       <button type="button" class="task-button" @click="showDeleteConfirm = true">Eliminar expediente</button>
-      <button type="button" class="task-button task-button-primary" @click="documentMode = 'print'">Imprimir expediente</button>
+      <button type="button" class="task-button task-button-primary" @click="documentModal = { mode: 'print' }">Imprimir expediente</button>
     </div>
     <p v-if="pendingResolution">Resolución N.º {{ pendingResolution.numero }} pendiente. Pulse “Actualizar expediente” para continuar.</p>
     <p v-if="resolucionesError" role="alert" class="plain-notice">
       {{ resolucionesError }}
-      <button type="button" class="plain-button" @click="refetch">Intentar nuevamente</button>
+      <button type="button" class="plain-button" @click="refetch()">Intentar nuevamente</button>
     </p>
 
     <section class="plain-section" aria-labelledby="record-data">
@@ -524,9 +593,18 @@ watch(
         <Button v-if="resolucion.estado === 'pendiente'" :loading="openingResolutionEditor" :disabled="generatingResolution" @click="handleOpenResolutionEditor">
           Continuar resolución
         </Button>
-        <Button v-else-if="resolucion.nombre_archivo" variant="outline" :loading="downloadingResolutionId === resolucion.id" @click="handleDownloadResolution(resolucion)">
-          Descargar documento
-        </Button>
+        <div v-else-if="resolucion.nombre_archivo" class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" :loading="downloadingResolutionId === resolucion.id" @click="handleDownloadResolution(resolucion)">
+            Descargar documento
+          </Button>
+          <Button
+            variant="outline"
+            :aria-label="resolucion.estado === 'base' ? 'Imprimir documento base' : `Imprimir resolución N.º ${resolucion.numero}`"
+            @click="printResolution(resolucion)"
+          >
+            Imprimir
+          </Button>
+        </div>
       </div>
     </section>
 
@@ -534,7 +612,7 @@ watch(
       <summary>Otras opciones del expediente</summary>
       <div class="record-actions">
         <Button variant="outline" @click="showEditModal = true">Corregir datos del expediente</Button>
-        <Button variant="outline" @click="statusText = expediente.estado || ''; showUpdateStatusModal = true">Cambiar estado</Button>
+        <Button variant="outline" @click="openStatusModal()">Cambiar estado</Button>
         <Button v-if="resolutionHistoryReady && !sortedResoluciones.length" variant="outline" @click="showUploadModal = true">
           {{ expediente.archivo ? 'Reemplazar documento' : 'Subir documento inicial' }}
         </Button>
@@ -548,7 +626,7 @@ watch(
       </div>
     </details>
 
-    <ExpedienteDocument v-if="documentMode" :expediente="expediente" :mode="documentMode" @close="documentMode = null" />
+    <ExpedienteDocument v-if="documentModal" :expediente="expediente" v-bind="documentModal" @close="documentModal = null" />
     <DeleteExpedienteModal
       v-if="showDeleteConfirm" :expediente="expediente" @close="showDeleteConfirm = false"
       @deleted="router.push('/expedientes?accion=eliminar')"
@@ -579,6 +657,9 @@ watch(
     </Modal>
     <Modal :open="showUpdateStatusModal" title="Cambiar estado del expediente" size="lg" @close="showUpdateStatusModal = false">
       <form class="simple-dialog" @submit.prevent="handleUpdateStatus">
+        <p v-if="incorporatedResolutionNumber !== null">
+          La resolución N.º {{ incorporatedResolutionNumber }} se incorporó al expediente. Actualice el estado actual.
+        </p>
         <label for="record-status">Situación actual del expediente</label>
         <textarea id="record-status" v-model="statusText" rows="4" class="plain-input" />
         <div class="record-actions">

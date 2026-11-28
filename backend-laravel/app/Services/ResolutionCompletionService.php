@@ -84,6 +84,7 @@ class ResolutionCompletionService
             $fileName,
             $mimeType,
             $wordBinary,
+            $newResolutionPdf,
             $consolidatedPdf,
             $storedDocumentFingerprint,
             $expectedEditorVersion,
@@ -116,6 +117,7 @@ class ResolutionCompletionService
                 'nombre_archivo' => $fileName,
                 'tipo_archivo' => $mimeType,
                 'documento_data' => base64_encode($wordBinary),
+                'pdf_data' => base64_encode($newResolutionPdf),
                 'version_editor' => (int) $lockedResolution->version_editor + 1,
                 'completada_at' => now(),
             ];

@@ -23,6 +23,7 @@ class Resolucion extends Model
         'nombre_archivo',
         'tipo_archivo',
         'documento_data',
+        'pdf_data',
         'contenido_editor',
         'esquema_editor',
         'version_editor',
@@ -32,6 +33,7 @@ class Resolucion extends Model
 
     protected $hidden = [
         'documento_data',
+        'pdf_data',
     ];
 
     protected function casts(): array

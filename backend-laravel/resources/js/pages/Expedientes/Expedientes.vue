@@ -174,12 +174,28 @@ onBeforeUnmount(() => { requestId += 1; listRequestId += 1; });
       <p v-else-if="!records.length">No hay expedientes registrados.</p>
       <template v-else>
         <div class="overflow-x-auto">
-          <table class="records-table">
-            <thead><tr><th scope="col">Número de expediente</th><th scope="col">Materia</th><th scope="col">Acción</th></tr></thead>
+          <table class="records-table min-w-[48rem]">
+            <thead>
+              <tr>
+                <th scope="col">Número de expediente</th>
+                <th scope="col">Materia</th>
+                <th scope="col">Demandante</th>
+                <th scope="col">Demandado</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Acción</th>
+              </tr>
+            </thead>
             <tbody>
               <tr v-for="record in visibleRecords" :key="record.id">
                 <th scope="row">{{ record.numero }}</th>
                 <td>{{ record.materia || 'Sin materia registrada' }}</td>
+                <td>{{ record.demandante?.trim() ? record.demandante : 'Sin demandante registrado' }}</td>
+                <td>{{ record.demandado?.trim() ? record.demandado : 'Sin demandado registrado' }}</td>
+                <td>
+                  <span class="line-clamp-3 max-w-64 whitespace-pre-line" :title="record.estado?.trim() ? record.estado : undefined">
+                    {{ record.estado?.trim() ? record.estado : 'Sin estado registrado' }}
+                  </span>
+                </td>
                 <td>
                   <button type="button" class="plain-button" :aria-label="`Seleccionar expediente ${record.numero}`" @click="selectRecord(record)">
                     {{ ['editar', 'actualizar'].includes(action) ? 'Actualizar' : action === 'eliminar' ? 'Eliminar' : 'Ver opciones' }}

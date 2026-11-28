@@ -226,13 +226,15 @@ class ResolutionWorkflowTest extends TestCase
         $response
             ->assertOk()
             ->assertJsonPath('expediente.ultima_resolucion', 1)
-            ->assertJsonPath('resolucion.estado', Resolucion::ESTADO_COMPLETADA);
+            ->assertJsonPath('resolucion.estado', Resolucion::ESTADO_COMPLETADA)
+            ->assertJsonMissingPath('resolucion.pdf_data');
         $this->assertDatabaseHas('resoluciones', [
             'id' => $resolution->id,
             'estado' => Resolucion::ESTADO_COMPLETADA,
             'tipo_archivo' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         ]);
         $this->assertNotNull($resolution->fresh()->completada_at);
+        $this->assertSame(base64_encode($convertedPdf), $resolution->fresh()->pdf_data);
 
         $archivo = Archivo::where('expediente_id', $expediente->id)->firstOrFail();
         $this->assertSame('application/pdf', $archivo->tipo_archivo);
@@ -422,7 +424,8 @@ class ResolutionWorkflowTest extends TestCase
             ['version' => 1]
         )->assertOk()
             ->assertJsonPath('expediente.ultima_resolucion', 1)
-            ->assertJsonPath('resolucion.estado', Resolucion::ESTADO_COMPLETADA);
+            ->assertJsonPath('resolucion.estado', Resolucion::ESTADO_COMPLETADA)
+            ->assertJsonMissingPath('resolucion.pdf_data');
 
         $this->assertDatabaseHas('resoluciones', [
             'id' => $resolutionId,
@@ -430,6 +433,7 @@ class ResolutionWorkflowTest extends TestCase
             'version_editor' => 2,
         ]);
         $this->assertNotNull(Resolucion::findOrFail($resolutionId)->contenido_editor);
+        $this->assertSame(base64_encode($convertedPdf), Resolucion::findOrFail($resolutionId)->pdf_data);
         $this->assertDatabaseHas('archivos', [
             'expediente_id' => $expediente->id,
             'tipo_archivo' => 'application/pdf',

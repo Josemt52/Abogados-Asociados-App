@@ -48,6 +48,8 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/expedientes/{id}/resoluciones/confirmar-inicial', [ResolucionController::class, 'confirmarInicial']);
     Route::post('/expedientes/{id}/resoluciones/siguiente/editor', [ResolucionController::class, 'iniciarEditor']);
     Route::post('/expedientes/{id}/resoluciones/siguiente', [ResolucionController::class, 'siguiente']);
+    Route::get('/expedientes/{id}/resoluciones/ultima/pdf', [ResolucionController::class, 'ultimoPdf']);
+    Route::get('/expedientes/{id}/resoluciones/{resolucionId}/pdf', [ResolucionController::class, 'pdf'])->whereNumber('resolucionId');
     Route::get('/expedientes/{id}/resoluciones/{resolucionId}/editor', [ResolucionController::class, 'editor']);
     Route::put('/expedientes/{id}/resoluciones/{resolucionId}/editor', [ResolucionController::class, 'guardarEditor']);
     Route::post('/expedientes/{id}/resoluciones/{resolucionId}/finalizar-editor', [ResolucionController::class, 'finalizarEditor']);

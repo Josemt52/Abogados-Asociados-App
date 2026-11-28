@@ -247,6 +247,7 @@ const handleFinalize = async (): Promise<void> => {
         await router.push({
             name: 'expediente-detail',
             params: { id: expedienteId.value },
+            query: { actualizarEstado: '1', resolucion: String(currentPayload.numero) },
         });
     } catch (error) {
         toast.error(await getApiErrorMessage(error, 'No se pudo finalizar la resolución.'));
